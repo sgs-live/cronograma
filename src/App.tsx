@@ -1,11 +1,14 @@
+import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { AuthProvider } from '@/features/auth/AuthProvider'
 import { AppRouter } from '@/router/AppRouter'
 
 function App() {
   return (
-    <AuthProvider>
-      <AppRouter />
-    </AuthProvider>
+    <ErrorBoundary>
+      <AuthProvider>
+        <AppRouter />
+      </AuthProvider>
+    </ErrorBoundary>
   )
 }
 

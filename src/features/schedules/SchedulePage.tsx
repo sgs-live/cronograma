@@ -40,7 +40,7 @@ import {
   hasChildren as taskHasChildren,
   nextPosition,
 } from '@/domain/tasks'
-import { todayISO } from '@/lib/dates'
+import { formatDateTimeBR, todayISO } from '@/lib/dates'
 import { listDependencies } from '@/services/dependencies'
 import { getProject, fetchProjectRole, updateProject } from '@/services/projects'
 import { listTasks } from '@/services/tasks'
@@ -489,6 +489,11 @@ export function SchedulePage() {
     }
   }
 
+  const lastUpdatedAt = tasks.reduce(
+    (latest, task) => (task.updated_at > latest ? task.updated_at : latest),
+    project.updated_at,
+  )
+
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
@@ -510,6 +515,8 @@ export function SchedulePage() {
             ) : null}
             <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
               <span>Proprietário: {project.owner?.display_name ?? '—'}</span>
+              <span aria-hidden="true">·</span>
+              <span>Atualizado em {formatDateTimeBR(lastUpdatedAt)}</span>
               <span aria-hidden="true">·</span>
               <SaveIndicator status={autosave.status} />
             </p>
@@ -655,7 +662,7 @@ export function SchedulePage() {
           </div>
         </div>
 
-        <div className="h-[68vh] min-h-[480px] w-full">
+        <div className="relative h-[68vh] min-h-[480px] w-full">
           <GanttAdapter
             key={project.id + '-' + ganttKey}
             tasks={tasks}
@@ -675,6 +682,15 @@ export function SchedulePage() {
             onInvalidAction={handleInvalidAction}
             validateNewLink={validateNewLink}
           />
+          {tasks.length === 0 ? (
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-background/70 p-6">
+              <p className="max-w-sm text-center text-sm text-muted-foreground">
+                {canEdit
+                  ? 'Nenhuma atividade ainda. Use “Nova atividade” para começar ou crie um marco.'
+                  : 'Este cronograma ainda não possui atividades.'}
+              </p>
+            </div>
+          ) : null}
         </div>
       </Card>
 

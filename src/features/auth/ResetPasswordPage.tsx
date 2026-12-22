@@ -83,8 +83,8 @@ export function ResetPasswordPage() {
             <CircleAlert aria-hidden="true" />
             <AlertTitle>Link inválido ou expirado</AlertTitle>
             <AlertDescription>
-              Solicite um novo link de recuperação. Por segurança, os links têm validade limitada e só podem ser usados
-              uma vez.
+              Solicite um novo link de recuperação e abra-o no mesmo navegador em que o pedido foi feito. Por
+              segurança, os links têm validade limitada e só podem ser usados uma vez.
             </AlertDescription>
           </Alert>
           <Button render={<Link to="/forgot-password" />} size="lg" className="h-9 w-full">

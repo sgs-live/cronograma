@@ -118,7 +118,7 @@ function ProjectSection({
                     {project.description || 'Sem descrição.'}
                   </CardDescription>
                 </CardHeader>
-                <CardContent className="flex items-end justify-between gap-2">
+                <CardContent className="flex flex-wrap items-end justify-between gap-2">
                   <div className="min-w-0 space-y-0.5">
                     <p className="truncate text-xs text-muted-foreground" title={project.owner?.email ?? undefined}>
                       Proprietário: {project.owner?.display_name ?? '—'}
@@ -240,7 +240,7 @@ function CompositionSection({
                     {item.description || 'Sem descrição.'}
                   </CardDescription>
                 </CardHeader>
-                <CardContent className="flex items-end justify-between gap-2">
+                <CardContent className="flex flex-wrap items-end justify-between gap-2">
                   <div className="min-w-0 space-y-0.5">
                     <p className="truncate text-xs text-muted-foreground" title={item.owner?.email ?? undefined}>
                       Proprietário: {item.owner?.display_name ?? '—'}

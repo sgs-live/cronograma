@@ -1,5 +1,6 @@
+import { Suspense } from 'react'
 import { Link, Outlet, useNavigate } from 'react-router-dom'
-import { ChevronDown, LogOut } from 'lucide-react'
+import { ChevronDown, LoaderCircle, LogOut } from 'lucide-react'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -77,7 +78,16 @@ export function AppShell() {
       </header>
 
       <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-8 sm:px-6">
-        <Outlet />
+        <Suspense
+          fallback={
+            <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground" role="status">
+              <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+              Carregando...
+            </div>
+          }
+        >
+          <Outlet />
+        </Suspense>
       </main>
     </div>
   )

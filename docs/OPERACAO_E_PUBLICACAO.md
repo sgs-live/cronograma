@@ -1,0 +1,153 @@
+# Operação, publicação e manutenção
+
+## Ambientes e endereços
+
+| Item | Valor |
+|---|---|
+| Repositório | `https://github.com/sgs-live/cronograma` (público, branch `main`) |
+| Produção | `https://sgs-live.github.io/cronograma/` (GitHub Pages, HTTPS forçado) |
+| Conta GitHub | `sgs-live` (tipo User; `sgs-live.github.io` é o domínio Pages da conta) |
+| Projeto Supabase | `rdkvvigjmowtvhxqlrnp` (compartilhado; schema `gantt`) |
+| Local | `http://localhost:5173/cronograma/` (Vite dev) |
+
+## Publicação (GitHub Pages + Actions)
+
+O workflow `.github/workflows/deploy.yml` é disparado em `push` para `main` (e manualmente via `workflow_dispatch`):
+
+1. `actions/checkout@v4` → `actions/setup-node@v4` (Node 22 com cache npm).
+2. `npm ci` → `npm run build` com `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (Repository variables) e `VITE_BASE_PATH=/cronograma/`.
+3. `actions/configure-pages@v5` → `actions/upload-pages-artifact@v3` (`dist`) → `actions/deploy-pages@v4`.
+4. Permissões do workflow: `contents: read`, `pages: write`, `id-token: write`; ambiente `github-pages`; concorrência única (`group: pages`).
+
+Configuração do repositório: Pages com origem **GitHub Actions** (aplicada via API `POST /repos/sgs-live/cronograma/pages -f build_type=workflow`).
+
+Variáveis do repositório:
+
+| Nome | Conteúdo |
+|---|---|
+| `VITE_SUPABASE_URL` | `https://rdkvvigjmowtvhxqlrnp.supabase.co` |
+| `VITE_SUPABASE_ANON_KEY` | chave pública legada `anon` do projeto (208 caracteres, prefixo `eyJ…`) |
+
+Observações:
+- O token do `gh` precisa do escopo `workflow` para enviar alterações em `.github/workflows` (autorizado via `gh auth refresh -h github.com -s workflow`; o escopo está ativo na conta `sgs-live`).
+- A chave `sb_publishable_...` devolvida pelo CLI foi rejeitada pelo gateway do projeto (401); por isso a variável usa a chave `anon` legada. Nenhuma chave `service_role` é usada no frontend.
+- O GitHub Actions emite um aviso não bloqueante de que versões de actions ainda direcionadas ao Node 20 executam em Node 24; o deploy conclui com sucesso.
+
+### Verificação de um deploy
+
+```bash
+gh run list --repo sgs-live/cronograma --limit 1
+gh run watch <RUN_ID> --repo sgs-live/cronograma --exit-status
+curl -s -o /dev/null -w '%{http_code}' https://sgs-live.github.io/cronograma/
+```
+
+O site é estático; o `index.html` referencia `/cronograma/assets/index-*.js` e CSS, e as telas de cronograma/composição são chunks lazy (`SchedulePage-*.js`, `CompositionPage-*.js`, `tasks-*.js` / `tasks-*.css`). Como o roteamento é por hash (`#/…`), não é necessária configuração de fallback 404.
+
+### Rollback
+
+Reverter o commit problemático (`git revert <sha>` + `git push`) dispara novo deploy com o estado anterior; o Pages mantém o último artefato publicado até o novo deploy concluir.
+
+## Supabase
+
+### Vínculo e CLI
+
+- CLI autenticado (`supabase projects list`) e diretório vinculado ao projeto (`supabase/.temp/*`, não versionado): `supabase link --project-ref rdkvvigjmowtvhxqlrnp`.
+- Credencial do CLI armazenada no Gerenciador de Credenciais do Windows (alvo `Supabase CLI:supabase`) — nunca versionada.
+- A API de gerenciamento foi usada apenas em leitura para diagnóstico e, nas mudanças aprovadas, para: configurar Auth (Phase 1), expor o schema `gantt` no PostgREST e aplicar as migrações SQL (Phases 2–5).
+
+### PostgREST
+
+```
+db_schema = public, graphql_public, oraculo, knowledge_base, gantt
+```
+
+Alterado via `PATCH /v1/projects/rdkvvigjmowtvhxqlrnp/postgrest` acrescentando `gantt` ao valor existente (sem remover os schemas de outros sistemas). Após alterações de schema, executar `NOTIFY pgrst, 'reload schema'` (incluído nas migrações).
+
+### Configuração de Auth
+
+| Configuração | Valor |
+|---|---|
+| Site URL (`site_url`) | `https://sgs-live.github.io/cronograma/` |
+| Redirect URLs (`uri_allow_list`) | `https://sgs-live.github.io/cronograma/**, http://localhost:5173/**` |
+| Cadastro público (`disable_signup`) | `true` (mantido) |
+| Login por e-mail/senha | habilitado |
+
+Aplicado via `PATCH /v1/projects/<ref>/config/auth` preservando as demais configurações do projeto compartilhado.
+
+### Recuperação e redefinição de senha
+
+1. Usuário informa o e-mail em `#/forgot-password` → `supabase.auth.resetPasswordForEmail(email, { redirectTo: origin + base + '#/reset-password' })`.
+2. O Supabase envia o e-mail (depende do SMTP configurado no projeto; `external_email_enabled = true`).
+3. O link redireciona para `https://sgs-live.github.io/cronograma/?code=…` com o fragmento `#/reset-password`. O `supabase-js` (PKCE + `detectSessionInUrl`) troca o código pela sessão usando o `code_verifier` salvo no `localStorage` do navegador que solicitou.
+4. `ResetPasswordPage` valida a nova senha (mínimo 6 caracteres, confirmação), chama `updateUser({ password })`, encerra a sessão e orienta o login; links inválidos/expirados exibem mensagem com orientação de solicitar novo link no mesmo navegador.
+
+Checklist de validação manual (requer acesso a uma caixa de entrada cadastrada): solicitar o link, abrir no mesmo navegador, definir nova senha e entrar com ela. Se o e-mail não chegar, conferir SMTP/limites no painel do Supabase (configuração do projeto compartilhado).
+
+### Como aplicar novas migrações
+
+1. Criar o arquivo em `supabase/migrations/<timestamp>_<nome>.sql`.
+2. Aplicar de forma transacional via API de gerenciamento (endpoint `POST /v1/projects/<ref>/database/query` com `BEGIN; <sql>; COMMIT;` e token do CLI) **ou**, com a senha do banco em mãos, `supabase db push`.
+3. Rodar `NOTIFY pgrst, 'reload schema'` (ou incluir na migração).
+4. Regerar tipos: `supabase gen types typescript --project-id rdkvvigjmowtvhxqlrnp --schema gantt > src/types/database.types.ts`.
+5. Reexecutar as suítes SQL (ver abaixo) e `npm run check`.
+
+## Testes
+
+### Domínio (`npm test`)
+
+```bash
+npm test        # tsx scripts/check-domain.ts — 8 grupos de testes
+npm run check   # lint + build + testes de domínio
+```
+
+Cobre: utilitários de data sem fuso; mapeamento de tarefas/resumo/marcos/cores para o SVAR; patch de `update-task` (arrastar, redimensionar, progresso, texto, resumo, marco); `applyMoveTask`/`applyIndentTask`; subárvore/posição/ordenação; detecção de duplicidade e ciclos de dependência; mapeamento de composição (grupos, namespace, visibilidade, cores, dependências internas, recolhimento).
+
+### Suítes SQL
+
+Os arquivos em `supabase/tests/` são modelos com marcadores (`__A_ID__`, `__B_ID__`, `__C_ID__`, `__A_EMAIL__`, `__B_EMAIL__`, `__C_EMAIL__`). Para executar:
+
+1. Obter três usuários existentes (`select id, lower(email) from auth.users order by created_at limit 3`) — valores usados apenas em memória.
+2. Substituir os marcadores no SQL do arquivo.
+3. Executar via API de gerenciamento com `BEGIN; <sql preenchido>`; a última instrução retorna um JSON com `name`, `ok` e `detail` de cada caso; a transação termina em `ROLLBACK` (o script já inclui `rollback;`).
+4. Conferir que as tabelas de negócio continuam sem resíduos.
+
+Resultado da última execução (Fase 6): `phase2_rls_test.sql` 64/64, `phase4_duplicate_project_test.sql` 17/17, `phase5_composition_test.sql` 23/23 — **104/104**.
+
+### Verificações de integridade do catálogo
+
+Consultas úteis:
+
+```sql
+-- RLS habilitado nas 8 tabelas e contagem de políticas
+select c.relname, c.relrowsecurity
+  from pg_class c join pg_namespace n on n.oid = c.relnamespace
+ where n.nspname = 'gantt' and c.relkind = 'r' order by 1;
+select count(*) from pg_policies where schemaname = 'gantt';        -- 26
+-- Funções sem execução pública e sem grants para anon
+select count(*) from information_schema.routine_privileges
+ where routine_schema = 'gantt' and grantee = 'PUBLIC';            -- 0
+select count(*) from information_schema.role_table_grants
+ where table_schema = 'gantt' and grantee = 'anon';                -- 0
+-- Perfis completos
+select count(*) from auth.users u
+  left join gantt.profiles p on p.id = u.id where p.id is null;    -- 0
+```
+
+## Diagnóstico rápido de problemas
+
+| Sintoma | Causa provável / ação |
+|---|---|
+| Deploy falha com “refusing to allow an OAuth App to create or update workflow” | Token do `gh` sem escopo `workflow` → `gh auth refresh -h github.com -s workflow`. |
+| Login retorna “E-mail ou senha inválidos” para usuário válido | Conferir se o usuário existe/está confirmado no Supabase Auth do projeto `rdkvvigjmowtvhxqlrnp` e a variável `VITE_SUPABASE_ANON_KEY` (deve ser a chave `anon` legada). |
+| Requisição ao schema `gantt` retorna `permission denied for schema gantt` | Esperado para `anon`; usuários precisam estar autenticados. Conferir `db_schema` no PostgREST se for `authenticated`. |
+| “Alterações pendentes” não somem | Verificar conexão; o autosave reenvia ao voltar `online` ou em “Tentar novamente”. Detalhes em `Configuração de rede` do navegador. |
+| Nome no dashboard não aparece | Verificar `gantt.profiles` do usuário; o gatilho em `auth.users` mantém o perfil; rodar o backfill se necessário. |
+| Composição não exibe um cronograma | O cronograma pode estar oculto (olho) ou sem atividades; grupos sem tarefas não são desenhados. |
+| Erro `401` ao usar chave `sb_publishable_...` | Comportamento observado neste projeto; usar a chave `anon` legada já configurada. |
+
+## Manutenção e propriedade
+
+- O projeto Supabase é **compartilhado** com outros sistemas; a plataforma só acessa o schema `gantt` (mais o gatilho em `auth.users` e a configuração de Auth). Não alterar tabelas de `public` nem outros schemas.
+- A configuração de Auth (`site_url`/redirects) é compartilhada: ao adicionar novos domínios, acrescentar à lista sem remover os existentes.
+- Variáveis e chaves: nunca versionar `.env.local`; nunca embutir `service_role`; a chave pública pode ser exposta (é embutida no bundle por design) e todas as operações são protegidas por RLS.
+- Desempenho: evitar novas dependências pesadas no bundle inicial; telas que usam SVAR devem permanecer em carregamento lazy.

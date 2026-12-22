@@ -1,0 +1,111 @@
+# Histórico da construção (Fases 1 a 6)
+
+Registro cronológico das decisões, entregas, commits, migrações e verificações de cada fase. Commits no repositório `sgs-live/cronograma` (branch `main`); cada push dispara o workflow *Deploy to GitHub Pages*.
+
+| Fase | Tema | Commit | Deploy (Actions) | Migrações aplicadas | Testes SQL |
+|---|---|---|---|---|---|
+| 1 | Infraestrutura, autenticação e publicação | `5ab41d0` | `50949599779` ✓ | — | — |
+| 2 | Autenticação e permissões (banco) | `683c3a6` | `50951249839` ✓ | `…0001_init_gantt` | 63 → 64 casos |
+| 3 | Editor Gantt, autosave e compartilhamento | `136603e` (+ `3851f6f` estilo/README) | `50957301398` ✓ e `50957599617` ✓ | `…0002_editors_select_own` | 64 casos |
+| 4 | Dashboard: busca, duplicação e gerenciamento | `8e5e8e7` | `51023206195` ✓ | `…0003_duplicate_project` | 17 casos novos |
+| 5 | Composições | `45633cc` | `51026727643` ✓ | `…0004_create_composition` | 23 casos novos |
+| 6 | Acabamento, testes permanentes e documentação | `__COMMIT_FASE6__` | `__RUN_FASE6__` | — | 104 casos reexecutados |
+
+## Diagnóstico inicial (antes da Fase 1, somente leitura)
+
+- `E:\Projetos\cronograma`: diretório vazio (confirmado como local de desenvolvimento). O caminho `C:\Users\david\Downloads\Cronograma_MLE_141226.xlsx` do enunciado é um **arquivo** `.xlsx` (17.598 bytes), não um diretório; não foi alterado. Conteúdo lido apenas para diagnóstico: 60 atividades, 10 etapas, 48 com predecessoras referenciando códigos de etapa, período 2025-12-14 a 2027-06-30 (potencial massa de teste/importação futura, não usada).
+- Ferramentas: Node v22.15.1, npm 10.9.2, Git 2.49.0, gh 2.106.1, Supabase CLI 2.106.0, Python 3.11.9.
+- GitHub: conta ativa `sgs-live` (User); escopos `gist, read:org, repo` (sem `workflow` inicialmente); nenhum repositório de cronograma; `sgs-live/sgs-live.github.io` inexistente (domínio Pages da conta).
+- Supabase: 4 projetos visíveis, nenhum vinculado ao diretório e nenhum com tabelas de cronograma: `rdkvvigjmowtvhxqlrnp` (davidpestilli's Project, 219 tabelas, 104 usuários, signup desativado), Projeto Atende (97 usuários), gerenciador-atende-testes (8), gerenciadorchamados (inativo). Auth dos projetos com `site_url = http://localhost:3000` e sem redirects.
+- SVAR: `@svar-ui/react-gantt` 2.8.5, licença MIT (núcleo open-source); recursos PRO (auto-agendamento, caminho crítico, baselines, recursos, undo/redo, marcadores verticais...) não necessários.
+
+## Fase 1 — Infraestrutura, autenticação e publicação
+
+**Escopo aprovado pelo usuário:** projeto Supabase `rdkvvigjmowtvhxqlrnp`; criar repositório público `sgs-live/cronograma`; autorizar escopo `workflow`; iniciar a Fase 1 incluindo ajuste das URLs de Auth.
+
+**Entregas:**
+- Scaffold Vite 8 + React 19 + TypeScript + Tailwind CSS v4 + shadcn/ui (estilo base-nova) + Lucide, com alias `@/*` e `base: '/cronograma/'` (via `VITE_BASE_PATH`).
+- Cliente Supabase único, `AuthProvider` (sessão, login, logout, recuperação/redefinição), guards `RequireAuth`/`GuestOnly`, telas de login/recuperação/redefinição, shell com menu do usuário e dashboard inicial.
+- Git init, commit inicial, repositório público criado, Pages habilitado (build_type workflow), variáveis `VITE_SUPABASE_URL`/`VITE_SUPABASE_ANON_KEY`, workflow `deploy.yml`.
+- Supabase vinculado (`supabase link`); Auth atualizado: `site_url = https://sgs-live.github.io/cronograma/` e `uri_allow_list = https://sgs-live.github.io/cronograma/**, http://localhost:5173/**`; `disable_signup` mantido `true`.
+
+**Decisões e incidentes:**
+- Chave `sb_publishable_...` retornada pelo CLI respondia 401 no gateway; adotada a chave `anon` legada (REST/Auth responderam 200/400 esperados). Variável do GitHub inicialmente gravada com BOM via pipe; corrigida com `gh variable set --body`.
+- Push inicial rejeitado por falta do escopo `workflow`; resolvido com fluxo de dispositivo `gh auth refresh -h github.com -s workflow` (código de uso único confirmado pelo usuário).
+- `tsc` acusou `baseUrl` depreciado no TypeScript 6 (removido; `paths` relativos ao tsconfig funcionam). ESLint: regra `react-refresh/only-export-components` desativada apenas para `src/components/ui/**`.
+- Verificação: build/lint ok; preview local 200; endpoint de login respondeu `400 invalid_credentials` para credenciais fictícias; bundle publicado contém URL/rota/textos esperados.
+- Commit `5ab41d0`; deploy `50949599779` com sucesso.
+
+## Fase 2 — Autenticação e permissões (banco)
+
+**Escopo:** schema `gantt` com tabelas, funções, gatilhos, RLS; vínculo do projeto; login funcional; perfis; autorização de editores por e-mail; testes de segurança. Conforme solicitado pelo usuário, recuperação/redefinição de senha ficou para o final.
+
+**Entregas:**
+- Migração `20261222000001_init_gantt.sql` aplicada transacionalmente pela API de gerenciamento: 8 tabelas, RLS em todas, 24 políticas, funções `SECURITY DEFINER` (helpers de permissão, RPCs `grant/revoke/list_project_editor` e `*_composition_editor`), gatilhos de integridade e de `auth.users`, backfill de 104 perfis, privilégios mínimos.
+- Schema `gantt` exposto no PostgREST (`PATCH /postgrest`) + `NOTIFY pgrst, 'reload schema'`.
+- Cliente frontend tipado (`Database`, `db.schema='gantt'`); tipos gerados pelo CLI; `services/profiles.ts`; perfil carregado no `AuthProvider` e exibido no shell/dashboard.
+- Suíte `phase2_rls_test.sql`: 63 casos iniciais (62 passes + 1 falso negativo do próprio teste — atualização de proprietário tentada por usuário já revogado, bloqueada por RLS antes do gatilho; corrigido para executar como proprietário → 63/63).
+
+**Incidentes/observações:**
+- A primeira chamada da migração foi aplicada com sucesso, embora o script de execução tenha reportado erro ao formatar uma resposta vazia; a segunda tentativa falhou em `create table profiles` (já existia) dentro de transação (rollback). Estado do catálogo conferido em seguida.
+- Verificação REST com `service_role`: leitura de `gantt.profiles` 200; `anon` bloqueado (`42501 permission denied for schema gantt`).
+- Commit `683c3a6`; deploy `50951249839` com sucesso.
+
+## Fase 3 — Editor Gantt, compartilhamento e salvamento automático
+
+**Entregas:**
+- Migração `20261222000002_editors_select_own.sql`: políticas para cada usuário ler as próprias autorizações (necessárias ao dashboard “Compartilhados comigo”) → 26 políticas; teste atualizado e ampliado → 64/64.
+- `@svar-ui/react-gantt@2.8.5` encapsulado em `features/gantt/svar/`: `GanttAdapter` (props/callbacks, `intercept` de `add-task`/`delete-task`/`update-link`/`add-link`/`update-task`, `on` de eventos, seleção controlada, CSS dinâmico de cores, `highlightTime`) e `mapping.ts` (datas inclusivas ↔ fim exclusivo com `inclusiveEnd`, resumo/marco/tarefa, patch de `update-task`).
+- Domínio: `domain/tasks.ts` (subárvore, próxima posição, descendência, ordenação pais-primeiro, `applyMoveTask`, `applyIndentTask`) e `domain/dependencies.ts` (duplicidade e ciclos).
+- Serviços: `projects.ts` (listar/obter/criar/atualizar/excluir/papel), `tasks.ts`, `dependencies.ts`, `editors.ts`.
+- `SchedulePage`: cabeçalho com papel, editar dados, compartilhar (proprietário), toolbar (nova atividade, subtarefa, editar, excluir, detalhes, zoom), SVAR com grade editável e linha do tempo, dicas, diálogos (`TaskDialog` criar/editar/visualizar com validação, `ProjectFormDialog`, `ShareDialog` com conceder/revogar/listar, confirmação de exclusão).
+- `useAutosave`: debounce 800 ms, agrupamento, snapshot, retry, `online`, `beforeunload`, flush no unmount.
+- `DashboardPage`: seções Meus / Compartilhados comigo / Demais disponíveis, criar/excluir/abrir.
+- Testes de domínio temporários com `tsx` (mapeamento, patch, movimentação, indentação, ciclos) — todos passaram; posteriormente tornados permanentes na Fase 6.
+
+**Incidentes/observações:**
+- Lint do React Compiler: `setState` síncrono em efeito no `AuthProvider` (corrigido derivando o perfil pelo id do usuário) e memoização manual de função de busca (simplificada).
+- Confirmado no fonte do SVAR: `DataStore.init` preserva rolagem ao receber novas props `tasks`, mas limpa seleção sem `selected`; passamos `selected` controlado. `zoom-scale`: `dir 1` = aproximar, `-1` = afastar (conferido na documentação). Colunas `text`/`datepicker` existem no núcleo.
+- Ajustes de layout: `AppShell` ampliado para `max-w-[1440px]`; destaque do dia atual com CSS `.cg-today` (commit `3851f6f`).
+- Commits `136603e` e `3851f6f`; deploys `50957301398` e `50957599617` com sucesso.
+
+## Fase 4 — Dashboard
+
+**Entregas:**
+- Migração `20261222000003_duplicate_project.sql`: RPC `duplicate_project` (cópia atômica com CTEs de modificação; novos UUIDs; hierarquia e dependências remapeadas; sem herdar editores; proprietário = quem duplicou).
+- 17 testes SQL (`phase4_duplicate_project_test.sql`) 17/17; sem resíduos; `anon` bloqueado.
+- Serviço `duplicateProject` + tradução de erros; tipos regenerados.
+- Dashboard: busca (nome, descrição, proprietário; sem acentos/maiúsculas), data de atualização, duplicar em qualquer card visível (abre a cópia), compartilhar direto no card do proprietário (`ShareDialog`), excluir com confirmação, rótulo “Visualizar” para leitores, estados vazios e de busca sem resultados.
+- Lint do React Compiler exigiu remover `useMemo` que retornava função de filtro (busca calculada diretamente).
+
+**Verificação:** build/lint ok; bundle publicado contém os novos textos e `duplicate_project`. Commit `8e5e8e7`; deploy `51023206195`.
+
+## Fase 5 — Composições
+
+**Entregas:**
+- Migração `20261222000004_create_composition.sql`: RPC `create_composition` (nome/descrição, ≥ 2 projetos distintos, deduplicação preservando ordem, validação de existência, ordem e paleta de cores). 23 testes SQL (`phase5_composition_test.sql`) 23/23.
+- `services/compositions.ts` (listar/obter/criar/atualizar/excluir, vínculos: adicionar/atualizar/remover/ordenar, papel, tradução de erros) e RPCs de editores de composição em `services/editors.ts`; tipos regenerados.
+- `compositionMapping.ts` + `CompositionGantt` (adaptador somente leitura): grupos virtuais por cronograma, IDs com namespace, hierarquia interna preservada, dependências apenas internas, cores efetivas (própria ou do cronograma), recolhimento por nó. Verificado por script `tsx` (grupos/ordem, visibilidade, hierarquia, marcos, links, cores, colapso).
+- Dashboard: área “Composições” (Minhas / Compartilhadas comigo / Demais disponíveis), “Nova composição” (habilitado com ≥ 2 cronogramas), busca incluindo nomes dos cronogramas participantes, compartilhar/excluir (proprietário), abrir/visualizar.
+- `CompositionPage`: cabeçalho com papel, editar dados, compartilhar (proprietário), alerta de modo leitura, visualização integrada com zoom, painel lateral (ordem, cor, visibilidade, remover com mínimo 2, adicionar cronograma, abrir original), ocultação local para leitores, diálogos de criação/compartilhamento/remoção.
+- Embed `compositions → composition_projects → projects` validado via PostgREST (200).
+
+**Incidentes:** correção de import ausente (`buildSvarTasks`) e de asserções de CSS no script de verificação; linha inválida removida do teste SQL; commit `45633cc`; deploy `51026727643`.
+
+## Fase 6 — Acabamento, testes permanentes e documentação
+
+**Entregas:**
+- **Resiliência:** `ErrorBoundary` global (App) com mensagem amigável e recarga; diálogos com altura máxima e rolagem (`dialog.tsx`); orientação adicional no link inválido de redefinição de senha.
+- **Desempenho:** rotas `SchedulePage` e `CompositionPage` em `React.lazy` + `Suspense` no `AppShell`. Resultado do build: bundle inicial caiu de ~1.047 kB (gzip 315,8 kB) + CSS 218 kB para JS inicial ~733 kB (gzip 219,4 kB) + CSS inicial 56,7 kB; chunks lazy: `tasks` ~272 kB (gzip 87,4 kB) + `tasks` CSS ~161,7 kB (gzip 22,3 kB), `SchedulePage` ~30 kB, `CompositionPage` ~18 kB.
+- **Usabilidade/responsividade:** estado vazio sobre o Gantt quando o cronograma não tem atividades; “Atualizado em” (maior `updated_at` entre projeto e tarefas) no cabeçalho do editor; ações dos cards com quebra de linha; toolbar/cabeçalhos com wrap; painel de composição vai para baixo em telas menores.
+- **Testes permanentes:** `tsx` adicionado como dependência de desenvolvimento; `scripts/check-domain.ts` (8 grupos) executado por `npm test`; script `npm run check` (lint + build + testes).
+- **Integridade final:** reexecução das três suítes SQL (64 + 17 + 23 = **104/104**); catálogo: 8 tabelas com RLS, 26 políticas, 15 funções, 0 execuções públicas, 0 grants para `anon`, 104 perfis para 104 usuários (0 ausentes), 0 registros de negócio, 0 FKs inválidas; Auth e `db_schema` conferidos.
+- **Documentação:** README reescrito e criados `docs/ARQUITETURA.md`, `docs/BANCO_DE_DADOS.md`, `docs/OPERACAO_E_PUBLICACAO.md` e este histórico.
+- **Recuperação de senha:** comportamento do `auth-js` com HashRouter confirmado no código instalado (`parseParametersFromURL` lê `?code=` da query adicionada antes do `#/reset-password`; troca PKCE com `code_verifier` local). Configuração de Auth conferida. A entrega real de e-mail e o clique no link dependem de SMTP/caixa de entrada e ficam para validação manual (ver checklist em OPERACAO_E_PUBLICACAO.md).
+
+**Verificação:** `npm run build`, `npm run lint` e `npm test` passam; commit `__COMMIT_FASE6__`; deploy `__RUN_FASE6__` com sucesso; site 200 com os chunks lazy publicados.
+
+## Estado final
+
+- Todas as fases planejadas (1 a 6) concluídas e publicadas em `https://sgs-live.github.io/cronograma/`.
+- Pontos em aberto/limitações registradas no README (dependências apenas FS na UI; recursos PRO do SVAR não usados; sem testes E2E com credenciais reais; validação de entrega de e-mail de recuperação dependente do SMTP; duplicação não cobre composições; avisos não bloqueantes de Node 20 nas actions e `EBADENGINE` de dependências de desenvolvimento do ESLint no Node local 22.15).

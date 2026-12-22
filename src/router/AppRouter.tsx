@@ -1,3 +1,4 @@
+import { lazy } from 'react'
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'
 import { GuestOnly } from '@/features/auth/GuestOnly'
@@ -6,8 +7,14 @@ import { ForgotPasswordPage } from '@/features/auth/ForgotPasswordPage'
 import { ResetPasswordPage } from '@/features/auth/ResetPasswordPage'
 import { RequireAuth } from '@/features/auth/RequireAuth'
 import { DashboardPage } from '@/features/dashboard/DashboardPage'
-import { SchedulePage } from '@/features/schedules/SchedulePage'
-import { CompositionPage } from '@/features/compositions/CompositionPage'
+
+// Telas que carregam o SVAR Gantt são carregadas sob demanda (code splitting).
+const SchedulePage = lazy(() =>
+  import('@/features/schedules/SchedulePage').then((module) => ({ default: module.SchedulePage })),
+)
+const CompositionPage = lazy(() =>
+  import('@/features/compositions/CompositionPage').then((module) => ({ default: module.CompositionPage })),
+)
 
 /**
  * HashRouter para compatibilidade com GitHub Pages:
