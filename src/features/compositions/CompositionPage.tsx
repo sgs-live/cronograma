@@ -34,6 +34,8 @@ import { Label } from '@/components/ui/label'
 import { FullScreenLoader } from '@/components/layout/FullScreenLoader'
 import { useAuth } from '@/features/auth/auth-context'
 import { CompositionGantt } from '@/features/gantt/svar/CompositionGantt'
+import { useChartFullscreen } from '@/features/gantt/useChartFullscreen'
+import { cn } from '@/lib/utils'
 import { buildCompositionDataset, type CompositionSource } from '@/features/gantt/svar/compositionMapping'
 import { ProjectFormDialog } from '@/features/schedules/components/ProjectFormDialog'
 import { listDependencies } from '@/services/dependencies'
@@ -70,10 +72,6 @@ const ROLE_LABEL: Record<ProjectRole, string> = {
   viewer: 'Somente leitura',
 }
 
-interface IApiLike {
-  exec: (action: string, params?: Record<string, unknown>) => Promise<unknown>
-}
-
 interface ProjectDataset {
   tasks: TaskRow[]
   dependencies: DependencyRow[]
@@ -104,7 +102,8 @@ export function CompositionPage() {
 
   const [collapsedNodes, setCollapsedNodes] = useState<Set<string>>(new Set())
   const [locallyHidden, setLocallyHidden] = useState<Set<string>>(new Set())
-  const [api, setApi] = useState<IApiLike | null>(null)
+  // Tela cheia da linha do tempo: equivale ao F11 e deixa visível apenas o gráfico.
+  const { isFullscreen, containerRef, enter: enterFullscreen, exit: exitFullscreen } = useChartFullscreen()
 
   const [configBusy, setConfigBusy] = useState(false)
   const [configError, setConfigError] = useState<string | null>(null)
@@ -203,9 +202,8 @@ export function CompositionPage() {
 
   const visibleWithTasks = sources.filter((source) => source.visible && source.tasks.length > 0).length
 
-  const handleApiReady = useCallback((nextApi: IApiLike | null) => {
-    setApi(nextApi)
-  }, [])
+  // A API do Gantt não é mais usada para zoom: os botões de lupa controlam a tela cheia.
+  const handleApiReady = useCallback(() => {}, [])
 
   const handleOpenChange = useCallback((nodeId: string, open: boolean) => {
     setCollapsedNodes((prev) => {
@@ -215,10 +213,6 @@ export function CompositionPage() {
       return next
     })
   }, [])
-
-  function zoom(direction: number) {
-    void api?.exec('zoom-scale', { dir: direction })
-  }
 
   function toggleVisibility(link: CompositionProjectLink) {
     if (canEdit) {
@@ -435,35 +429,44 @@ export function CompositionPage() {
       ) : null}
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
-        <Card className="gap-0 overflow-hidden bg-background py-0">
+        <div
+          ref={containerRef}
+          className={cn(
+            'flex min-h-0 flex-col',
+            isFullscreen && 'fixed inset-0 z-50 h-dvh w-screen bg-background',
+          )}
+        >
+        <Card className={cn('gap-0 overflow-hidden bg-background py-0', isFullscreen && 'min-h-0 flex-1')}>
           <div className="flex flex-col gap-2 border-b p-2 sm:flex-row sm:items-center sm:justify-between">
             <p className="px-1 text-xs text-muted-foreground">
               Linha do tempo compartilhada — {visibleWithTasks} cronograma(s) visível(is)
             </p>
             <div className="flex items-center gap-1.5">
-              <span className="mr-1 hidden text-xs text-muted-foreground sm:inline">Escala</span>
+              <span className="mr-1 hidden text-xs text-muted-foreground sm:inline">
+                {isFullscreen ? 'Sair da tela cheia' : 'Tela cheia'}
+              </span>
               <Button
                 size="icon-sm"
                 variant="outline"
-                title="Diminuir zoom (escala mais ampla)"
-                aria-label="Diminuir zoom"
-                onClick={() => zoom(-1)}
+                title="Voltar ao normal (sair da tela cheia)"
+                aria-label="Voltar ao normal"
+                onClick={exitFullscreen}
               >
                 <ZoomOut aria-hidden="true" />
               </Button>
               <Button
                 size="icon-sm"
                 variant="outline"
-                title="Aumentar zoom (escala mais detalhada)"
-                aria-label="Aumentar zoom"
-                onClick={() => zoom(1)}
+                title="Tela cheia do gráfico (como F11)"
+                aria-label="Tela cheia do gráfico"
+                onClick={enterFullscreen}
               >
                 <ZoomIn aria-hidden="true" />
               </Button>
             </div>
           </div>
 
-          <div className="relative h-[64vh] min-h-[460px] w-full">
+          <div className={cn('relative w-full', isFullscreen ? 'min-h-0 flex-1' : 'h-[64vh] min-h-[460px]')}>
             <CompositionGantt
               tasks={dataset.tasks}
               links={dataset.links}
@@ -481,6 +484,7 @@ export function CompositionPage() {
             ) : null}
           </div>
         </Card>
+        </div>
 
         <Card className="gap-3 bg-background p-4">
           <div className="space-y-1">

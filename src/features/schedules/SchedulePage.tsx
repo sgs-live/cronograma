@@ -35,6 +35,8 @@ import {
 import { useAuth } from '@/features/auth/auth-context'
 import { FullScreenLoader } from '@/components/layout/FullScreenLoader'
 import { GanttAdapter, type IndentTaskPayload, type MoveTaskPayload } from '@/features/gantt/svar/GanttAdapter'
+import { useChartFullscreen } from '@/features/gantt/useChartFullscreen'
+import { cn } from '@/lib/utils'
 import { applySvarTaskPatch } from '@/features/gantt/svar/mapping'
 import { hasDependency, wouldCreateDependencyCycle } from '@/domain/dependencies'
 import {
@@ -60,10 +62,6 @@ import { ProjectFormDialog } from './components/ProjectFormDialog'
 import { ShareDialog } from './components/ShareDialog'
 import { TaskDialog, type TaskDraft } from './components/TaskDialog'
 import { useScheduleAutosave, type SaveStatus } from './useAutosave'
-
-interface IApiLike {
-  exec: (action: string, params?: Record<string, unknown>) => Promise<unknown>
-}
 
 type TaskDialogState =
   | { mode: 'create'; parentId: string | null }
@@ -126,7 +124,6 @@ export function SchedulePage() {
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(new Set())
   const [ganttKey, setGanttKey] = useState(0)
-  const [api, setApi] = useState<IApiLike | null>(null)
 
   const [actionError, setActionError] = useState<string | null>(null)
   const [taskDialog, setTaskDialog] = useState<TaskDialogState | null>(null)
@@ -142,6 +139,8 @@ export function SchedulePage() {
   const [deleteMode, setDeleteMode] = useState<TaskDeletionMode>('promote')
   // Tabela de atividades recolhida como gaveta: o gráfico ocupa toda a largura do viewport.
   const [gridVisible, setGridVisible] = useState(true)
+  // Tela cheia do gráfico: equivale ao F11 e deixa visível apenas o conteúdo da grade.
+  const { isFullscreen, containerRef, enter: enterFullscreen, exit: exitFullscreen } = useChartFullscreen()
 
   const tasksRef = useRef<TaskRow[]>([])
   const depsRef = useRef<DependencyRow[]>([])
@@ -190,6 +189,9 @@ export function SchedulePage() {
   }, [projectId, userId])
 
   const canEdit = role === 'owner' || role === 'editor'
+
+  // A API do Gantt não é mais usada para zoom: os botões de lupa controlam a tela cheia.
+  const handleApiReady = useCallback(() => {}, [])
 
   // Período efetivo exibido na grade: união do prazo próprio com o dos filhos.
   const effectiveRanges = useMemo(() => computeEffectiveRanges(tasks), [tasks])
@@ -351,10 +353,6 @@ export function SchedulePage() {
       }
     }
     setTaskDialog({ mode: 'create', parentId })
-  }
-
-  function zoom(direction: number) {
-    void api?.exec('zoom-scale', { dir: direction })
   }
 
   function handleTaskSubmit(draft: TaskDraft) {
@@ -700,7 +698,14 @@ export function SchedulePage() {
         </Alert>
       ) : null}
 
-      <Card className="min-h-0 flex-1 gap-0 overflow-hidden bg-background py-0">
+      <div
+        ref={containerRef}
+        className={cn(
+          'flex min-h-0 flex-1 flex-col',
+          isFullscreen && 'fixed inset-0 z-50 h-dvh w-screen bg-background',
+        )}
+      >
+        <Card className="min-h-0 flex-1 gap-0 overflow-hidden bg-background py-0">
         <div className="flex shrink-0 flex-col gap-2 border-b p-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap items-center gap-1.5">
             {canEdit ? (
@@ -771,22 +776,24 @@ export function SchedulePage() {
             >
               {gridVisible ? <PanelLeftClose aria-hidden="true" /> : <PanelLeftOpen aria-hidden="true" />}
             </Button>
-            <span className="mr-1 hidden text-xs text-muted-foreground sm:inline">Escala</span>
+            <span className="mr-1 hidden text-xs text-muted-foreground sm:inline">
+              {isFullscreen ? 'Sair da tela cheia' : 'Tela cheia'}
+            </span>
             <Button
               size="icon-sm"
               variant="outline"
-              title="Diminuir zoom (escala mais ampla)"
-              aria-label="Diminuir zoom"
-              onClick={() => zoom(-1)}
+              title="Voltar ao normal (sair da tela cheia)"
+              aria-label="Voltar ao normal"
+              onClick={exitFullscreen}
             >
               <ZoomOut aria-hidden="true" />
             </Button>
             <Button
               size="icon-sm"
               variant="outline"
-              title="Aumentar zoom (escala mais detalhada)"
-              aria-label="Aumentar zoom"
-              onClick={() => zoom(1)}
+              title="Tela cheia do gráfico (como F11)"
+              aria-label="Tela cheia do gráfico"
+              onClick={enterFullscreen}
             >
               <ZoomIn aria-hidden="true" />
             </Button>
@@ -804,7 +811,7 @@ export function SchedulePage() {
             selectedIds={selectedTaskIds}
             highlightToday
             showGrid={gridVisible}
-            onApiReady={(nextApi) => setApi(nextApi)}
+            onApiReady={handleApiReady}
             onSelectionChange={handleSelectionChange}
             onOpenChange={handleOpenChange}
             onTaskInlineUpdate={handleTaskInlineUpdate}
@@ -830,9 +837,10 @@ export function SchedulePage() {
           Dicas: edite o nome diretamente na grade; arraste as barras para mudar datas e redimensione pelas extremidades.
           {canEdit
             ? ' Para criar uma dependência término-início, arraste a alça de uma atividade até outra atividade. Selecione um vínculo para excluí-lo. Expanda ou recolha subtarefas pela seta na grade.'
-            : ' Expanda ou recolha subtarefas pela seta na grade e use os botões de escala para ajustar a visualização.'}
+            : ' Expanda ou recolha subtarefas pela seta na grade e use os botões de lupa para alternar a tela cheia.'}
         </p>
-      </Card>
+        </Card>
+      </div>
 
       {taskDialogNode}
 
