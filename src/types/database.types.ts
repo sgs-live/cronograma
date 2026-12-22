@@ -348,6 +348,7 @@ export type Database = {
           created_at: string
           description: string
           end_date: string | null
+          group_name: string | null
           id: string
           is_milestone: boolean
           name: string
@@ -364,6 +365,7 @@ export type Database = {
           created_at?: string
           description?: string
           end_date?: string | null
+          group_name?: string | null
           id?: string
           is_milestone?: boolean
           name: string
@@ -379,6 +381,7 @@ export type Database = {
           created_at?: string
           description?: string
           end_date?: string | null
+          group_name?: string | null
           id?: string
           is_milestone?: boolean
           name?: string

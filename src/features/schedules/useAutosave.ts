@@ -46,6 +46,7 @@ function toTaskWrite(task: TaskRow): TaskWrite {
     color: task.color,
     position: task.position,
     is_milestone: task.is_milestone,
+    group_name: task.group_name,
   }
 }
 
@@ -143,11 +144,14 @@ export function useScheduleAutosave(): ScheduleAutosave {
     try {
       const taskDeleteIds = [...snapshot.taskDeletes]
       const deletedTaskSet = new Set(taskDeleteIds)
-      await deleteTasks(taskDeleteIds)
 
+      // Grava as alterações antes de excluir: quando uma atividade é excluída e as
+      // subtarefas sobem de nível (parent_id = null), o ON DELETE CASCADE do banco
+      // não pode mais alcançá-las.
       const tasksToUpsert = [...snapshot.taskUpserts.values()].filter((task) => !deletedTaskSet.has(task.id))
       await upsertTasks(sortTasksParentsFirst(tasksToUpsert).map(toTaskWrite))
 
+      await deleteTasks(taskDeleteIds)
       await deleteDependencies([...snapshot.dependencyDeletes])
 
       const dependenciesToUpsert = [...snapshot.dependencyUpserts.values()].filter(

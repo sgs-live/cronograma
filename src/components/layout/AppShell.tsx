@@ -1,5 +1,5 @@
 import { Suspense } from 'react'
-import { Link, Outlet, useNavigate } from 'react-router-dom'
+import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { ChevronDown, LoaderCircle, LogOut } from 'lucide-react'
 import {
   DropdownMenu,
@@ -34,8 +34,12 @@ function getInitials(name: string): string {
 export function AppShell() {
   const { user, profile, signOut } = useAuth()
   const navigate = useNavigate()
+  const location = useLocation()
   const displayName = profile?.display_name?.trim() || getDisplayName(user)
   const email = user?.email ?? ''
+
+  // O editor de cronograma ocupa 100% da viewport: sem largura maxima e sem scroll de pagina.
+  const isEditorRoute = /^\/projects\/[^/]+\/?$/.test(location.pathname)
 
   async function handleSignOut() {
     await signOut()
@@ -43,9 +47,19 @@ export function AppShell() {
   }
 
   return (
-    <div className="flex min-h-svh flex-col bg-muted/30">
-      <header className="sticky top-0 z-20 border-b bg-background/90 backdrop-blur">
-        <div className="mx-auto flex h-14 w-full max-w-[1440px] items-center justify-between gap-4 px-4 sm:px-6">
+    <div
+      className={
+        isEditorRoute ? 'flex h-dvh flex-col overflow-hidden bg-muted/30' : 'flex min-h-svh flex-col bg-muted/30'
+      }
+    >
+      <header className="sticky top-0 z-20 shrink-0 border-b bg-background/90 backdrop-blur">
+        <div
+          className={
+            isEditorRoute
+              ? 'flex h-14 w-full items-center justify-between gap-4 px-4 sm:px-6'
+              : 'mx-auto flex h-14 w-full max-w-[1440px] items-center justify-between gap-4 px-4 sm:px-6'
+          }
+        >
           <Link to="/" className="flex items-center gap-2.5 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
             <BrandMark className="size-8" />
             <span className="font-heading text-sm font-semibold tracking-tight">Cronograma</span>
@@ -80,7 +94,13 @@ export function AppShell() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-8 sm:px-6">
+      <main
+        className={
+          isEditorRoute
+            ? 'flex min-h-0 w-full flex-1 flex-col'
+            : 'mx-auto w-full max-w-[1440px] flex-1 px-4 py-8 sm:px-6'
+        }
+      >
         <Suspense
           fallback={
             <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground" role="status">

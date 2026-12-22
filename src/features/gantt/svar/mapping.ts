@@ -186,16 +186,43 @@ const HEX_COLOR = /^#[0-9a-fA-F]{6}$/
 
 /** CSS dinâmico para aplicar a cor de identificação de cada tarefa na barra do SVAR. */
 export function buildColorStyle(tasks: TaskRow[]): string {
+  const byId = new Map(tasks.map((task) => [task.id, task]))
+
+  // Cor efetiva: a propria cor da atividade ou, quando ausente, a do ancestral mais proximo.
+  const effectiveColor = (task: TaskRow): string | null => {
+    const visited = new Set<string>()
+    let current: TaskRow | undefined = task
+    while (current && !visited.has(current.id)) {
+      visited.add(current.id)
+      if (current.color && HEX_COLOR.test(current.color)) return current.color
+      current = current.parent_id ? byId.get(current.parent_id) : undefined
+    }
+    return null
+  }
+
   const rules: string[] = []
   for (const task of tasks) {
-    if (!task.color || !HEX_COLOR.test(task.color)) continue
-    rules.push(
-      '.cg-gantt-host .wx-bar[data-task-id="' +
-        task.id +
-        '"]{background-color:' +
-        task.color +
-        ';border-color:rgba(15,23,42,.25);}',
-    )
+    const color = effectiveColor(task)
+    if (!color) continue
+    const bar = 'background-color:' + color + ';border-color:rgba(15,23,42,.25);'
+
+    // Barra no gráfico. O SVAR prefixa o id da atividade com ":" no DOM.
+    rules.push('.cg-gantt-host .wx-bar[data-task-id="' + task.id + '"]{' + bar + '}')
+    rules.push('.cg-gantt-host .wx-bar[data-task-id=":' + task.id + '"]{' + bar + '}')
+
+    // Marcador de cor na tabela, ao lado do nome da atividade.
+    const dot =
+      'content:"";display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:9999px;' +
+      'background-color:' +
+      color +
+      ';vertical-align:middle;flex-shrink:0;'
+    const cellSelector = [
+      '.cg-gantt-host .wx-cell[data-row-id="' + task.id + '"][data-col-id=":text"] .wx-text::before',
+      '.cg-gantt-host .wx-cell[data-row-id="' + task.id + '"][data-col-id="text"] .wx-text::before',
+      '.cg-gantt-host .wx-cell[data-row-id=":' + task.id + '"][data-col-id=":text"] .wx-text::before',
+      '.cg-gantt-host .wx-cell[data-row-id=":' + task.id + '"][data-col-id="text"] .wx-text::before',
+    ].join(',')
+    rules.push(cellSelector + '{' + dot + '}')
   }
   return rules.join('')
 }

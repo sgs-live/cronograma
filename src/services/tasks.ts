@@ -3,7 +3,18 @@ import type { TaskRow } from '@/types/domain'
 
 export type TaskWrite = Pick<
   TaskRow,
-  'id' | 'project_id' | 'parent_id' | 'name' | 'description' | 'start_date' | 'end_date' | 'progress' | 'color' | 'position' | 'is_milestone'
+  | 'id'
+  | 'project_id'
+  | 'parent_id'
+  | 'name'
+  | 'description'
+  | 'start_date'
+  | 'end_date'
+  | 'progress'
+  | 'color'
+  | 'position'
+  | 'is_milestone'
+  | 'group_name'
 >
 
 export async function listTasks(projectId: string): Promise<TaskRow[]> {

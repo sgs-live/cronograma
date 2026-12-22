@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { Gantt, Willow, type IApi, type IColumnConfig, type ITask } from '@svar-ui/react-gantt'
 import '@svar-ui/react-gantt/all.css'
+import { buildGroupLabels } from '@/domain/tasks'
 import { formatISODate, todayISO } from '@/lib/dates'
 import type { DependencyRow, TaskRow } from '@/types/domain'
 import { buildColorStyle, buildSvarLinks, buildSvarTasks } from './mapping'
@@ -24,6 +25,8 @@ export interface GanttAdapterProps {
   collapsedIds: ReadonlySet<string>
   selectedIds: string[]
   highlightToday: boolean
+  /** Exibe a tabela de atividades (colunas Atividade/Início/Término/%) ao lado do gráfico. */
+  showGrid: boolean
   onApiReady: (api: IApi | null) => void
   onSelectionChange: (ids: string[]) => void
   onOpenChange: (id: string, open: boolean) => void
@@ -37,7 +40,7 @@ export interface GanttAdapterProps {
   validateNewLink: (sourceId: string, targetId: string) => string | null
 }
 
-const COLUMNS: IColumnConfig[] = [
+const BASE_COLUMNS: IColumnConfig[] = [
   { id: 'text', header: 'Atividade', flexgrow: 1, width: 240, editor: 'text' },
   { id: 'start', header: 'Início', width: 104, align: 'center', editor: 'datepicker' },
   { id: 'end', header: 'Término', width: 104, align: 'center', editor: 'datepicker' },
@@ -153,6 +156,16 @@ export function GanttAdapter(props: GanttAdapterProps) {
     })
   }, [])
 
+  // A grade do SVAR descarta o campo "data" da tarefa; a coluna "Grupo" consulta o rotulo pelo id da linha.
+  const groupLabels = useMemo(() => buildGroupLabels(props.tasks), [props.tasks])
+  const columns = useMemo<IColumnConfig[]>(
+    () => [
+      { id: 'group', header: 'Grupo', width: 170, getter: (row) => groupLabels.get(String(row.id)) ?? '' },
+      ...BASE_COLUMNS,
+    ],
+    [groupLabels],
+  )
+
   const svarTasks = useMemo(() => buildSvarTasks(props.tasks, props.collapsedIds), [props.tasks, props.collapsedIds])
   const svarLinks = useMemo(() => buildSvarLinks(props.dependencies), [props.dependencies])
   const colorStyle = useMemo(() => buildColorStyle(props.tasks), [props.tasks])
@@ -173,9 +186,10 @@ export function GanttAdapter(props: GanttAdapterProps) {
           tasks={svarTasks}
           links={svarLinks}
           selected={props.selectedIds}
-          columns={COLUMNS}
+          columns={columns}
           scales={SCALES}
           readonly={props.readonly}
+          displayMode={props.showGrid ? 'all' : 'chart'}
           durationUnit="day"
           inclusiveEnd
           cellWidth={38}

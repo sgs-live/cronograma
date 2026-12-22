@@ -53,7 +53,7 @@ Decisões arquiteturais centrais:
 | `src/features/schedules/` | `SchedulePage` (editor/visualizador), `useAutosave`, diálogos `TaskDialog`, `ProjectFormDialog`, `ShareDialog`. |
 | `src/features/compositions/` | `CompositionPage` (visualização + painel de configuração), `CompositionCreateDialog`, `CompositionShareDialog`. |
 | `src/features/gantt/svar/` | `GanttAdapter` + `mapping.ts` (editor) e `CompositionGantt` + `compositionMapping.ts` (composição). |
-| `src/domain/tasks.ts` | Subárvore, próxima posição, descendência, ordenação pais-primeiro, `applyMoveTask`, `applyIndentTask`. |
+| `src/domain/tasks.ts` | Subárvore, próxima posição, descendência, ordenação pais-primeiro, `applyMoveTask`, `applyIndentTask`, `applyReparentTask` (mover para outro pai), `listParentCandidates`, `planTaskDeletion` (excluir em cascata ou promover subtarefas), `listGroups` e `buildGroupLabels` (grupo textual da atividade). |
 | `src/domain/dependencies.ts` | Duplicidade e detecção de ciclos em dependências. |
 | `src/router/AppRouter.tsx` | HashRouter, rotas protegidas e lazy loading das telas com SVAR. |
 | `src/components/` | `ErrorBoundary`, `AppShell` (header, menu do usuário, Suspense), `BrandMark`, `FullScreenLoader`, UI shadcn. |

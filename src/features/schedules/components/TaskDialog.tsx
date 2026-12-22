@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
 import { CircleAlert, Milestone } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -13,6 +13,8 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { listParentCandidates, type GroupOption } from '@/domain/tasks'
+import type { TaskRow } from '@/types/domain'
 import { isValidISODate } from '@/lib/dates'
 
 export interface TaskDraft {
@@ -23,6 +25,10 @@ export interface TaskDraft {
   progress: number
   color: string | null
   is_milestone: boolean
+  /** Atividade que agrupa esta atividade (null = nível raiz). */
+  parent_id: string | null
+  /** Grupo da atividade, exibido na coluna "Grupo" da grade. */
+  group_name: string | null
 }
 
 const TASK_COLOR_PALETTE = [
@@ -41,11 +47,27 @@ interface TaskDialogProps {
   initial: TaskDraft
   parentName?: string | null
   taskHasChildren?: boolean
+  /** Lista completa de atividades, usada para escolher a atividade pai. */
+  tasks?: TaskRow[]
+  /** Id da atividade sendo editada (usado para excluir a própria descendência da lista de pais). */
+  taskId?: string | null
+  /** Grupos já usados no cronograma, para sugerir e reaproveitar cores. */
+  groups?: GroupOption[]
   onSubmit?: (draft: TaskDraft) => void
   onClose: () => void
 }
 
-export function TaskDialog({ mode, initial, parentName, taskHasChildren = false, onSubmit, onClose }: TaskDialogProps) {
+export function TaskDialog({
+  mode,
+  initial,
+  parentName,
+  taskHasChildren = false,
+  tasks = [],
+  taskId = null,
+  groups = [],
+  onSubmit,
+  onClose,
+}: TaskDialogProps) {
   const readOnly = mode === 'view'
   const [name, setName] = useState(initial.name)
   const [description, setDescription] = useState(initial.description)
@@ -54,7 +76,15 @@ export function TaskDialog({ mode, initial, parentName, taskHasChildren = false,
   const [progress, setProgress] = useState(String(initial.progress))
   const [color, setColor] = useState<string | null>(initial.color)
   const [isMilestone, setIsMilestone] = useState(initial.is_milestone)
+  const [parentId, setParentId] = useState<string | null>(initial.parent_id ?? null)
+  const [groupName, setGroupName] = useState(initial.group_name ?? '')
   const [error, setError] = useState<string | null>(null)
+
+  // Candidatos a pai: exclui a própria atividade e sua descendência.
+  const parentOptions = useMemo(
+    () => listParentCandidates(tasks, mode === 'edit' ? taskId : null),
+    [tasks, mode, taskId],
+  )
 
   const isSummary = mode === 'edit' && taskHasChildren
   const datesDisabled = readOnly || isSummary
@@ -114,6 +144,8 @@ export function TaskDialog({ mode, initial, parentName, taskHasChildren = false,
       progress: isSummary ? Math.min(100, Math.max(0, Math.round(Number(progress) || 0))) : finalProgress,
       color,
       is_milestone: isSummary ? false : isMilestone,
+      parent_id: parentId,
+      group_name: groupName.trim() ? groupName.trim() : null,
     })
   }
 
@@ -156,6 +188,56 @@ export function TaskDialog({ mode, initial, parentName, taskHasChildren = false,
               maxLength={300}
               required
             />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="task-group">Grupo</Label>
+            <input
+              id="task-group"
+              list="task-group-options"
+              className="h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base transition-colors outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50 md:text-sm dark:bg-input/30"
+              value={groupName}
+              disabled={readOnly}
+              placeholder="Ex.: Bot de Restrição"
+              onChange={(event) => {
+                const value = event.target.value
+                setGroupName(value)
+                // Ao escolher um grupo já usado, a cor do grupo é reaproveitada.
+                const match = groups.find((group) => group.name === value)
+                if (match?.color) setColor(match.color)
+              }}
+            />
+            <datalist id="task-group-options">
+              {groups.map((group) => (
+                <option key={group.name} value={group.name} />
+              ))}
+            </datalist>
+            <p className="text-xs text-muted-foreground">
+              Agrupa as atividades na coluna &quot;Grupo&quot; da tabela, sem criar linhas extras no gráfico.
+            </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="task-parent">Atividade pai</Label>
+            <select
+              id="task-parent"
+              className="h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50 md:text-sm dark:bg-input/30"
+              value={parentId ?? ''}
+              disabled={readOnly}
+              onChange={(event) => setParentId(event.target.value === '' ? null : event.target.value)}
+            >
+              <option value="">Nenhuma (tarefas)</option>
+              {parentOptions.map((option) => (
+                <option key={option.id} value={option.id} disabled={option.isMilestone}>
+                  {'— '.repeat(option.depth)}
+                  {option.name}
+                  {option.isMilestone ? ' (marco)' : ''}
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-muted-foreground">
+              Atividades agrupadas formam um resumo: viram uma linha de grupo na tabela e uma barra no gráfico.
+            </p>
           </div>
 
           <div className="space-y-1.5">

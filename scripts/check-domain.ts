@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { applySvarTaskPatch, buildColorStyle, buildSvarLinks, buildSvarTasks } from '../src/features/gantt/svar/mapping'
 import { buildCompositionDataset, groupNodeId, taskNodeId } from '../src/features/gantt/svar/compositionMapping'
-import { applyIndentTask, applyMoveTask, collectSubtreeIds, computeEffectiveRanges, nextPosition, sortTasksParentsFirst } from '../src/domain/tasks'
+import { applyIndentTask, applyMoveTask, applyReparentTask, buildGroupLabels, collectSubtreeIds, computeEffectiveRanges, listGroups, listParentCandidates, nextPosition, planTaskDeletion, sortTasksParentsFirst } from '../src/domain/tasks'
 import { hasDependency, wouldCreateDependencyCycle } from '../src/domain/dependencies'
 import { addDays, addDaysISO, formatISODate, parseISODate, svarDateToISO, todayISO } from '../src/lib/dates'
 import type { DependencyRow, TaskRow } from '../src/types/domain'
@@ -166,6 +166,143 @@ check('hierarquia: subárvore, próxima posição e ordenação pais-primeiro', 
   const sorted = sortTasksParentsFirst([tasks[1], tasks[0], tasks[4]])
   assert.ok(sorted.findIndex((t) => t.id === 'p1') < sorted.findIndex((t) => t.id === 't1'))
   assert.equal(sorted.length, 3)
+})
+
+check('exclusão: cascata apaga a subárvore e promoção sobe as subtarefas', () => {
+  const cascade = planTaskDeletion(tasks, ['p1'], 'cascade')
+  assert.deepEqual([...cascade.removedIds].sort(), ['m1', 'p1', 't1', 't2'])
+  assert.equal(cascade.descendantsCount, 3)
+  assert.equal(cascade.tasks.length, 1)
+  assert.deepEqual(cascade.promotedIds, [])
+  assert.deepEqual(cascade.changed, [])
+
+  const promote = planTaskDeletion(tasks, ['p1'], 'promote')
+  assert.deepEqual([...promote.removedIds].sort(), ['p1'])
+  assert.equal(promote.descendantsCount, 3)
+  assert.equal(promote.tasks.length, 4)
+  assert.deepEqual([...promote.promotedIds].sort(), ['m1', 't1', 't2'])
+  // As filhas ocupam o lugar do pai na ordenação do nível raiz.
+  const roots = promote.tasks
+    .filter((t) => t.parent_id === null)
+    .sort((a, b) => a.position - b.position)
+    .map((t) => t.id)
+  assert.deepEqual(roots, ['t1', 't2', 'm1', 'r1'])
+  assert.equal(promote.tasks.find((t) => t.id === 'r1')!.position, 3)
+  // Todas as promovidas precisam ser gravadas.
+  assert.equal(promote.changed.length, 4)
+})
+
+check('exclusão: promoção respeita a hierarquia interna e sobe apenas um nível', () => {
+  const nested: TaskRow[] = [
+    baseTask({ id: 'g1', name: 'Grupo', position: 0 }),
+    baseTask({ id: 'g1a', parent_id: 'g1', name: 'A', position: 0 }),
+    baseTask({ id: 'g1b', parent_id: 'g1a', name: 'B', position: 0 }),
+  ]
+
+  // Excluir o grupo: a filha sobe para a raiz e o neto continua ligado a ela.
+  const plan = planTaskDeletion(nested, ['g1'], 'promote')
+  assert.deepEqual(plan.removedIds, ['g1'])
+  assert.equal(plan.descendantsCount, 2)
+  assert.equal(plan.tasks.find((t) => t.id === 'g1a')!.parent_id, null)
+  assert.equal(plan.tasks.find((t) => t.id === 'g1b')!.parent_id, 'g1a')
+  assert.deepEqual(plan.promotedIds, ['g1a'])
+
+  // Excluir uma subtarefa: o filho dela assume o lugar entre os irmãos.
+  const plan2 = planTaskDeletion(nested, ['g1a'], 'promote')
+  assert.deepEqual(plan2.removedIds, ['g1a'])
+  assert.equal(plan2.tasks.find((t) => t.id === 'g1b')!.parent_id, 'g1')
+  assert.equal(plan2.tasks.find((t) => t.id === 'g1b')!.position, 0)
+  assert.deepEqual(plan2.promotedIds, ['g1b'])
+})
+
+check('hierarquia: mover para outro pai, para a raiz e rejeitar ciclos e marcos', () => {
+  let r = applyReparentTask(tasks, { id: 't2', parentId: null })
+  assert.ok(r.ok)
+  if (r.ok) {
+    assert.equal(r.tasks.find((t) => t.id === 't2')!.parent_id, null)
+    // Os antigos irmãos fecham a posição deixada em aberto.
+    const p1Children = r.tasks.filter((t) => t.parent_id === 'p1').sort((a, b) => a.position - b.position).map((t) => t.id)
+    assert.deepEqual(p1Children, ['t1', 'm1'])
+    assert.equal(r.tasks.find((t) => t.id === 'm1')!.position, 1)
+  }
+
+  r = applyReparentTask(tasks, { id: 'r1', parentId: 't1' })
+  assert.ok(r.ok)
+  if (r.ok) {
+    assert.equal(r.tasks.find((t) => t.id === 'r1')!.parent_id, 't1')
+    assert.equal(r.tasks.find((t) => t.id === 'r1')!.position, 0)
+  }
+
+  // Rejeições: a própria atividade, um descendente, um marco e um pai inexistente.
+  assert.equal(applyReparentTask(tasks, { id: 'p1', parentId: 'p1' }).ok, false)
+  assert.equal(applyReparentTask(tasks, { id: 'p1', parentId: 't1' }).ok, false)
+  assert.equal(applyReparentTask(tasks, { id: 't2', parentId: 'm1' }).ok, false)
+  assert.equal(applyReparentTask(tasks, { id: 't2', parentId: 'nao-existe' }).ok, false)
+
+  // Mover sem mudança não produz alterações.
+  const unchanged = applyReparentTask(tasks, { id: 't2', parentId: 'p1' })
+  assert.ok(unchanged.ok)
+  if (unchanged.ok) assert.deepEqual(unchanged.changed, [])
+})
+
+check('hierarquia: candidatos a pai excluem a própria descendência e seguem a ordem da grade', () => {
+  const all = listParentCandidates(tasks, null)
+  assert.deepEqual(all.map((c) => c.id), ['p1', 't1', 't2', 'm1', 'r1'])
+  assert.deepEqual(all.map((c) => c.depth), [0, 1, 1, 1, 0])
+
+  // Exclui a atividade editada e tudo que está abaixo dela.
+  const withoutP1 = listParentCandidates(tasks, 'p1')
+  assert.deepEqual(withoutP1.map((c) => c.id), ['r1'])
+
+  const withoutT1 = listParentCandidates(tasks, 't1')
+  assert.deepEqual(withoutT1.map((c) => c.id), ['p1', 't2', 'm1', 'r1'])
+})
+
+check('cor: filhas herdam a cor do ancestral mais próximo', () => {
+  const colored: TaskRow[] = [
+    baseTask({ id: 'g', name: 'Grupo', color: '#2563eb' }),
+    baseTask({ id: 'c1', parent_id: 'g', name: 'Filha 1', color: null }),
+    baseTask({ id: 'c2', parent_id: 'c1', name: 'Neta', color: null }),
+    baseTask({ id: 'c3', parent_id: 'g', name: 'Filha 2', color: '#16a34a' }),
+    baseTask({ id: 'c4', name: 'Sem grupo', color: null }),
+  ]
+  const style = buildColorStyle(colored)
+  assert.ok(style.includes('[data-task-id="g"]{background-color:#2563eb;'))
+  assert.ok(style.includes('[data-task-id="c1"]{background-color:#2563eb;'))
+  assert.ok(style.includes('[data-task-id="c2"]{background-color:#2563eb;'))
+  assert.ok(style.includes('[data-task-id="c3"]{background-color:#16a34a;'))
+  assert.ok(!style.includes('c4'))
+})
+
+check('grupos: rotulos, lista com cor e heranca do grupo na promocao', () => {
+  const grouped: TaskRow[] = [
+    baseTask({ id: 'g', name: 'Bot de Restricao', color: '#2563eb' }),
+    baseTask({ id: 'g1', parent_id: 'g', name: 'Especificacao', color: '#2563eb' }),
+    baseTask({ id: 'g2', parent_id: 'g', name: 'Homologacao', color: '#2563eb' }),
+    baseTask({ id: 'x', name: 'Outra', group_name: 'Extensao', color: '#7c3aed' }),
+  ]
+
+  const labels = buildGroupLabels(grouped)
+  assert.equal(labels.get('g'), '')
+  assert.equal(labels.get('x'), 'Extensao')
+  assert.equal(labels.size, 4)
+
+  const groups = listGroups(grouped)
+  assert.deepEqual(groups.map((g) => g.name), ['Extensao'])
+  assert.equal(groups[0].color, '#7c3aed')
+
+  // Excluir o grupo mantendo as filhas: elas sobem e passam a pertencer ao grupo do pai.
+  const plan = planTaskDeletion(grouped, ['g'], 'promote')
+  assert.deepEqual(plan.removedIds, ['g'])
+  assert.equal(plan.tasks.find((t) => t.id === 'g1')!.parent_id, null)
+  assert.equal(plan.tasks.find((t) => t.id === 'g1')!.group_name, 'Bot de Restricao')
+  assert.equal(plan.tasks.find((t) => t.id === 'g2')!.group_name, 'Bot de Restricao')
+  // A cor do grupo tambem e herdada, para as barras manterem a identificacao.
+  assert.equal(plan.tasks.find((t) => t.id === 'g1')!.color, '#2563eb')
+
+  // Em cascata as filhas somem junto com o pai.
+  const cascade = planTaskDeletion(grouped, ['g'], 'cascade')
+  assert.deepEqual([...cascade.removedIds].sort(), ['g', 'g1', 'g2'])
 })
 
 // ---------- Dependências ----------

@@ -5,9 +5,12 @@ import {
   Check,
   CircleAlert,
   Clock,
+  FileText,
   Info,
   ListPlus,
   LoaderCircle,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pencil,
   Plus,
   RefreshCw,
@@ -36,16 +39,20 @@ import { hasDependency, wouldCreateDependencyCycle } from '@/domain/dependencies
 import {
   applyIndentTask,
   applyMoveTask,
-  collectSubtreeIds,
+  applyReparentTask,
   computeEffectiveRanges,
   hasChildren as taskHasChildren,
+  listGroups,
   nextPosition,
+  planTaskDeletion,
+  type TaskDeletionMode,
 } from '@/domain/tasks'
 import { formatDateTimeBR, todayISO } from '@/lib/dates'
 import { listDependencies } from '@/services/dependencies'
 import { getProject, fetchProjectRole, updateProject } from '@/services/projects'
 import { listTasks } from '@/services/tasks'
 import type { DependencyRow, ProjectRole, ProjectWithOwner, TaskRow } from '@/types/domain'
+import { DeleteTasksDialog } from './components/DeleteTasksDialog'
 import { ProjectFormDialog } from './components/ProjectFormDialog'
 import { ShareDialog } from './components/ShareDialog'
 import { TaskDialog, type TaskDraft } from './components/TaskDialog'
@@ -120,8 +127,13 @@ export function SchedulePage() {
   const [actionError, setActionError] = useState<string | null>(null)
   const [taskDialog, setTaskDialog] = useState<TaskDialogState | null>(null)
   const [projectDialogOpen, setProjectDialogOpen] = useState(false)
+  const [descriptionOpen, setDescriptionOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
   const [deleteConfirm, setDeleteConfirm] = useState<string[] | null>(null)
+  // Como tratar as subtarefas aninhadas na exclusão.
+  const [deleteMode, setDeleteMode] = useState<TaskDeletionMode>('promote')
+  // Tabela de atividades recolhida como gaveta: o gráfico ocupa toda a largura do viewport.
+  const [gridVisible, setGridVisible] = useState(true)
 
   const tasksRef = useRef<TaskRow[]>([])
   const depsRef = useRef<DependencyRow[]>([])
@@ -171,6 +183,8 @@ export function SchedulePage() {
 
   // Período efetivo exibido na grade: união do prazo próprio com o dos filhos.
   const effectiveRanges = useMemo(() => computeEffectiveRanges(tasks), [tasks])
+  // Grupos ja usados no cronograma, usados como sugestao no dialogo de atividade.
+  const groups = useMemo(() => listGroups(tasks), [tasks])
 
   const selectedTaskIds = useMemo(() => {
     const existing = new Set(tasks.map((task) => task.id))
@@ -338,9 +352,10 @@ export function SchedulePage() {
     const current = tasksRef.current
 
     if (taskDialog.mode === 'create') {
-      const parentId = taskDialog.parentId
-      if (parentId) {
-        const parent = current.find((task) => task.id === parentId)
+      // O pai pode ser trocado no diálogo antes de criar a atividade.
+      const newParentId = draft.parent_id ?? null
+      if (newParentId) {
+        const parent = current.find((task) => task.id === newParentId)
         if (!parent) return
         if (parent.is_milestone) {
           setActionError('Marcos não podem receber subtarefas.')
@@ -350,25 +365,26 @@ export function SchedulePage() {
       const newTask: TaskRow = {
         id: crypto.randomUUID(),
         project_id: projectId,
-        parent_id: parentId,
+        parent_id: newParentId,
         name: draft.name,
         description: draft.description,
         start_date: draft.start_date,
         end_date: draft.is_milestone ? draft.start_date : draft.end_date,
         progress: draft.is_milestone ? 0 : draft.progress,
         color: draft.color,
-        position: nextPosition(current, parentId),
+        position: nextPosition(current, newParentId),
         is_milestone: draft.is_milestone,
+        group_name: draft.group_name,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       }
       replaceTasks([...current, newTask])
       autosave.markTaskUpsert(newTask)
-      if (parentId) {
+      if (newParentId) {
         setCollapsedIds((prev) => {
-          if (!prev.has(parentId)) return prev
+          if (!prev.has(newParentId)) return prev
           const next = new Set(prev)
-          next.delete(parentId)
+          next.delete(newParentId)
           return next
         })
       }
@@ -380,8 +396,23 @@ export function SchedulePage() {
       const existing = current.find((task) => task.id === taskDialog.taskId)
       if (!existing) return
       const hasKids = taskHasChildren(current, existing.id)
+
+      // Mudança de grupo: a atividade (e sua descendência) vai para outro pai.
+      let base = current
+      let reparented: TaskRow[] = []
+      if ((draft.parent_id ?? null) !== (existing.parent_id ?? null)) {
+        const result = applyReparentTask(current, { id: existing.id, parentId: draft.parent_id ?? null })
+        if (!result.ok) {
+          setActionError(result.message)
+          return
+        }
+        base = result.tasks
+        reparented = result.changed
+      }
+
+      const moved = base.find((task) => task.id === existing.id) ?? existing
       const merged: TaskRow = {
-        ...existing,
+        ...moved,
         name: draft.name,
         description: draft.description,
         progress: hasKids ? draft.progress : draft.is_milestone ? 0 : draft.progress,
@@ -389,26 +420,32 @@ export function SchedulePage() {
         is_milestone: hasKids ? false : draft.is_milestone,
         start_date: hasKids ? existing.start_date : draft.start_date,
         end_date: hasKids ? existing.end_date : draft.is_milestone ? draft.start_date : draft.end_date,
+        group_name: draft.group_name,
       }
-      replaceTasks(current.map((task) => (task.id === existing.id ? merged : task)))
-      autosave.markTaskUpsert(merged)
+      replaceTasks(base.map((task) => (task.id === existing.id ? merged : task)))
+      const upserts = new Map<string, TaskRow>()
+      for (const task of reparented) upserts.set(task.id, task)
+      upserts.set(merged.id, merged)
+      autosave.markTasksUpsert([...upserts.values()])
       setTaskDialog(null)
     }
   }
 
   function confirmDeleteTasks() {
     if (!deleteConfirm) return
-    const ids = deleteConfirm
     const currentTasks = tasksRef.current
     const currentDeps = depsRef.current
-    const removedTaskIds = collectSubtreeIds(currentTasks, ids)
-    const nextTasks = currentTasks.filter((task) => !removedTaskIds.has(task.id))
+    // O plano define se as subtarefas somem junto com o pai ou sobem de nível.
+    const plan = planTaskDeletion(currentTasks, deleteConfirm, deleteMode)
+    const removedIds = new Set(plan.removedIds)
     const nextDeps = currentDeps.filter(
-      (dep) => !removedTaskIds.has(dep.predecessor_id) && !removedTaskIds.has(dep.successor_id),
+      (dep) => !removedIds.has(dep.predecessor_id) && !removedIds.has(dep.successor_id),
     )
-    replaceTasks(nextTasks)
+    replaceTasks(plan.tasks)
     replaceDependencies(nextDeps)
-    autosave.markTaskDelete([...removedTaskIds])
+    autosave.markTaskDelete(plan.removedIds)
+    // Atividades que mudaram de nível precisam ser gravadas.
+    if (plan.changed.length > 0) autosave.markTasksUpsert(plan.changed)
     setDeleteConfirm(null)
     setSelectedIds([])
     setTaskDialog(null)
@@ -454,6 +491,8 @@ export function SchedulePage() {
         <TaskDialog
           mode="create"
           parentName={parent?.name ?? null}
+          tasks={tasks}
+          groups={groups}
           initial={{
             name: '',
             description: '',
@@ -462,6 +501,8 @@ export function SchedulePage() {
             progress: 0,
             color: null,
             is_milestone: false,
+            parent_id: taskDialog.parentId,
+            group_name: null,
           }}
           onSubmit={handleTaskSubmit}
           onClose={() => setTaskDialog(null)}
@@ -478,6 +519,9 @@ export function SchedulePage() {
           <TaskDialog
             mode={taskDialog.mode}
             taskHasChildren={hasKids}
+            tasks={tasks}
+            taskId={task.id}
+            groups={groups}
             initial={{
               name: task.name,
               description: task.description,
@@ -486,6 +530,8 @@ export function SchedulePage() {
               progress: task.progress,
               color: task.color,
               is_milestone: task.is_milestone,
+              parent_id: task.parent_id ?? null,
+              group_name: task.group_name ?? null,
             }}
             onSubmit={taskDialog.mode === 'edit' ? handleTaskSubmit : undefined}
             onClose={() => setTaskDialog(null)}
@@ -501,9 +547,9 @@ export function SchedulePage() {
   )
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-        <div className="min-w-0 space-y-2">
+    <div className="flex min-h-0 flex-1 flex-col gap-3 px-4 pb-4 pt-4 sm:px-6">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
           <Link
             to="/"
             className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
@@ -511,42 +557,43 @@ export function SchedulePage() {
             <ArrowLeft className="size-3.5" aria-hidden="true" />
             Cronogramas
           </Link>
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="font-heading text-xl font-semibold tracking-tight break-words sm:text-2xl">{project.name}</h1>
-              <Badge variant={role === 'owner' ? 'default' : role === 'editor' ? 'secondary' : 'outline'}>{ROLE_LABEL[role]}</Badge>
-            </div>
-            {project.description ? (
-              <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">{project.description}</p>
-            ) : null}
-            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-              <span>Proprietário: {project.owner?.display_name ?? '—'}</span>
-              <span aria-hidden="true">·</span>
-              <span>Atualizado em {formatDateTimeBR(lastUpdatedAt)}</span>
-              <span aria-hidden="true">·</span>
-              <SaveIndicator status={autosave.status} />
-            </p>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <h1 className="font-heading text-xl font-semibold tracking-tight break-words sm:text-2xl">{project.name}</h1>
+            <Badge variant={role === 'owner' ? 'default' : role === 'editor' ? 'secondary' : 'outline'}>{ROLE_LABEL[role]}</Badge>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {canEdit ? (
-            <Button variant="outline" size="sm" onClick={() => setProjectDialogOpen(true)}>
-              <Pencil aria-hidden="true" />
-              Editar dados
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+            <span>Proprietário: {project.owner?.display_name ?? '—'}</span>
+            <span aria-hidden="true">·</span>
+            <span>Atualizado em {formatDateTimeBR(lastUpdatedAt)}</span>
+            <span aria-hidden="true">·</span>
+            <SaveIndicator status={autosave.status} />
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" onClick={() => setDescriptionOpen(true)}>
+              <FileText aria-hidden="true" />
+              Descrição
             </Button>
-          ) : null}
-          {role === 'owner' ? (
-            <Button variant="outline" size="sm" onClick={() => setShareOpen(true)}>
-              <Share2 aria-hidden="true" />
-              Compartilhar
-            </Button>
-          ) : null}
+            {canEdit ? (
+              <Button variant="outline" size="sm" onClick={() => setProjectDialogOpen(true)}>
+                <Pencil aria-hidden="true" />
+                Editar dados
+              </Button>
+            ) : null}
+            {role === 'owner' ? (
+              <Button variant="outline" size="sm" onClick={() => setShareOpen(true)}>
+                <Share2 aria-hidden="true" />
+                Compartilhar
+              </Button>
+            ) : null}
+          </div>
         </div>
       </div>
 
       {!canEdit ? (
-        <Alert>
+        <Alert className="shrink-0">
           <Info aria-hidden="true" />
           <AlertTitle>Modo somente leitura</AlertTitle>
           <AlertDescription>
@@ -557,7 +604,7 @@ export function SchedulePage() {
       ) : null}
 
       {actionError ? (
-        <Alert variant="destructive">
+        <Alert variant="destructive" className="shrink-0">
           <CircleAlert aria-hidden="true" />
           <AlertTitle>Ação não permitida</AlertTitle>
           <AlertDescription className="flex items-start justify-between gap-3">
@@ -574,7 +621,7 @@ export function SchedulePage() {
       ) : null}
 
       {autosave.status === 'error' ? (
-        <Alert variant="destructive">
+        <Alert variant="destructive" className="shrink-0">
           <CircleAlert aria-hidden="true" />
           <AlertTitle>Não foi possível salvar</AlertTitle>
           <AlertDescription className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -587,8 +634,8 @@ export function SchedulePage() {
         </Alert>
       ) : null}
 
-      <Card className="gap-0 overflow-hidden bg-background py-0">
-        <div className="flex flex-col gap-2 border-b p-2 sm:flex-row sm:items-center sm:justify-between">
+      <Card className="min-h-0 flex-1 gap-0 overflow-hidden bg-background py-0">
+        <div className="flex shrink-0 flex-col gap-2 border-b p-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap items-center gap-1.5">
             {canEdit ? (
               <>
@@ -626,7 +673,10 @@ export function SchedulePage() {
                   variant="outline"
                   disabled={selectedTaskIds.length === 0}
                   className="text-destructive hover:text-destructive"
-                  onClick={() => setDeleteConfirm(selectedTaskIds)}
+                  onClick={() => {
+                    setDeleteMode('promote')
+                    setDeleteConfirm(selectedTaskIds)
+                  }}
                 >
                   <Trash2 aria-hidden="true" />
                   Excluir
@@ -646,6 +696,15 @@ export function SchedulePage() {
           </div>
 
           <div className="flex items-center gap-1.5">
+            <Button
+              size="icon-sm"
+              variant="outline"
+              title={gridVisible ? 'Recolher a tabela de atividades' : 'Exibir a tabela de atividades'}
+              aria-label={gridVisible ? 'Recolher a tabela de atividades' : 'Exibir a tabela de atividades'}
+              onClick={() => setGridVisible((value) => !value)}
+            >
+              {gridVisible ? <PanelLeftClose aria-hidden="true" /> : <PanelLeftOpen aria-hidden="true" />}
+            </Button>
             <span className="mr-1 hidden text-xs text-muted-foreground sm:inline">Escala</span>
             <Button
               size="icon-sm"
@@ -668,7 +727,7 @@ export function SchedulePage() {
           </div>
         </div>
 
-        <div className="relative h-[68vh] min-h-[480px] w-full">
+        <div className="relative min-h-0 w-full flex-1">
           <GanttAdapter
             key={project.id + '-' + ganttKey}
             tasks={tasks}
@@ -677,6 +736,7 @@ export function SchedulePage() {
             collapsedIds={collapsedIds}
             selectedIds={selectedTaskIds}
             highlightToday
+            showGrid={gridVisible}
             onApiReady={(nextApi) => setApi(nextApi)}
             onSelectionChange={handleSelectionChange}
             onOpenChange={handleOpenChange}
@@ -698,14 +758,14 @@ export function SchedulePage() {
             </div>
           ) : null}
         </div>
-      </Card>
 
-      <p className="text-xs leading-relaxed text-muted-foreground">
-        Dicas: edite o nome diretamente na grade; arraste as barras para mudar datas e redimensione pelas extremidades.
-        {canEdit
-          ? ' Para criar uma dependência término-início, arraste a alça de uma atividade até outra atividade. Selecione um vínculo para excluí-lo. Expanda ou recolha subtarefas pela seta na grade.'
-          : ' Expanda ou recolha subtarefas pela seta na grade e use os botões de escala para ajustar a visualização.'}
-      </p>
+        <p className="shrink-0 border-t px-3 py-1.5 text-[11px] leading-relaxed text-muted-foreground">
+          Dicas: edite o nome diretamente na grade; arraste as barras para mudar datas e redimensione pelas extremidades.
+          {canEdit
+            ? ' Para criar uma dependência término-início, arraste a alça de uma atividade até outra atividade. Selecione um vínculo para excluí-lo. Expanda ou recolha subtarefas pela seta na grade.'
+            : ' Expanda ou recolha subtarefas pela seta na grade e use os botões de escala para ajustar a visualização.'}
+        </p>
+      </Card>
 
       {taskDialogNode}
 
@@ -730,33 +790,67 @@ export function SchedulePage() {
 
       {shareOpen ? <ShareDialog project={project} onClose={() => setShareOpen(false)} /> : null}
 
-      {deleteConfirm ? (
+      {descriptionOpen ? (
         <Dialog
           open
           onOpenChange={(open) => {
-            if (!open) setDeleteConfirm(null)
+            if (!open) setDescriptionOpen(false)
           }}
         >
-          <DialogContent className="sm:max-w-md">
+          <DialogContent className="sm:max-w-lg">
             <DialogHeader>
-              <DialogTitle>
-                {deleteConfirm.length > 1 ? 'Excluir ' + deleteConfirm.length + ' atividades?' : 'Excluir atividade?'}
-              </DialogTitle>
+              <DialogTitle>Descrição do cronograma</DialogTitle>
               <DialogDescription>
-                As subtarefas e dependências relacionadas também serão excluídas. Esta ação não pode ser desfeita.
+                {project.name} · proprietário {project.owner?.display_name ?? '—'}
               </DialogDescription>
             </DialogHeader>
+            <div className="space-y-3">
+              <p className="whitespace-pre-line text-sm leading-relaxed">
+                {project.description?.trim() ? project.description : 'Este cronograma ainda não tem descrição.'}
+              </p>
+              <div className="grid gap-2 rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground sm:grid-cols-2">
+                <div>
+                  <p className="font-medium text-foreground">Proprietário</p>
+                  <p>{project.owner?.display_name ?? '—'}</p>
+                </div>
+                <div>
+                  <p className="font-medium text-foreground">Atualizado em</p>
+                  <p>{formatDateTimeBR(lastUpdatedAt)}</p>
+                </div>
+              </div>
+            </div>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setDeleteConfirm(null)}>
-                Cancelar
-              </Button>
-              <Button type="button" variant="destructive" onClick={confirmDeleteTasks}>
-                <Trash2 aria-hidden="true" />
-                Excluir
+              {canEdit ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setDescriptionOpen(false)
+                    setProjectDialogOpen(true)
+                  }}
+                >
+                  <Pencil aria-hidden="true" />
+                  Editar dados
+                </Button>
+              ) : null}
+              <Button type="button" onClick={() => setDescriptionOpen(false)}>
+                Fechar
               </Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>
+      ) : null}
+
+      {deleteConfirm ? (
+        <DeleteTasksDialog
+          open
+          taskIds={deleteConfirm}
+          tasks={tasks}
+          mode={deleteMode}
+          onModeChange={setDeleteMode}
+          onConfirm={confirmDeleteTasks}
+          onClose={() => setDeleteConfirm(null)}
+        />
       ) : null}
     </div>
   )
