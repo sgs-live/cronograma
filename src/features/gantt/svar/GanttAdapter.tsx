@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { Gantt, Willow, type IApi, type IColumnConfig, type ITask } from '@svar-ui/react-gantt'
 import '@svar-ui/react-gantt/all.css'
-import { buildGroupLabels } from '@/domain/tasks'
+import { buildGroupLabels, indexGroups } from '@/domain/groups'
 import { formatISODate, todayISO } from '@/lib/dates'
-import type { DependencyRow, TaskRow } from '@/types/domain'
+import type { DependencyRow, GroupRow, TaskRow } from '@/types/domain'
 import { buildColorStyle, buildSvarLinks, buildSvarTasks } from './mapping'
 
 export interface MoveTaskPayload {
@@ -21,6 +21,8 @@ export interface IndentTaskPayload {
 export interface GanttAdapterProps {
   tasks: TaskRow[]
   dependencies: DependencyRow[]
+  /** Grupos do cronograma: definem a cor das atividades. */
+  groups: GroupRow[]
   readonly: boolean
   collapsedIds: ReadonlySet<string>
   selectedIds: string[]
@@ -60,6 +62,7 @@ const SCALES = [
 export function GanttAdapter(props: GanttAdapterProps) {
   const handlersRef = useRef(props)
   const apiRef = useRef<IApi | null>(null)
+  const groupsIndex = useMemo(() => indexGroups(props.groups), [props.groups])
 
   useEffect(() => {
     handlersRef.current = props
@@ -157,7 +160,7 @@ export function GanttAdapter(props: GanttAdapterProps) {
   }, [])
 
   // A grade do SVAR descarta o campo "data" da tarefa; a coluna "Grupo" consulta o rotulo pelo id da linha.
-  const groupLabels = useMemo(() => buildGroupLabels(props.tasks), [props.tasks])
+  const groupLabels = useMemo(() => buildGroupLabels(props.tasks, groupsIndex), [props.tasks, groupsIndex])
   const columns = useMemo<IColumnConfig[]>(
     () => [
       { id: 'group', header: 'Grupo', width: 170, getter: (row) => groupLabels.get(String(row.id)) ?? '' },
@@ -168,7 +171,7 @@ export function GanttAdapter(props: GanttAdapterProps) {
 
   const svarTasks = useMemo(() => buildSvarTasks(props.tasks, props.collapsedIds), [props.tasks, props.collapsedIds])
   const svarLinks = useMemo(() => buildSvarLinks(props.dependencies), [props.dependencies])
-  const colorStyle = useMemo(() => buildColorStyle(props.tasks), [props.tasks])
+  const colorStyle = useMemo(() => buildColorStyle(props.tasks, props.groups), [props.tasks, props.groups])
 
   const highlightTime = useCallback(
     (date: Date) => {

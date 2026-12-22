@@ -342,12 +342,52 @@ export type Database = {
           },
         ]
       }
+      task_groups: {
+        Row: {
+          color: string
+          created_at: string
+          id: string
+          name: string
+          position: number
+          project_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          color?: string
+          created_at?: string
+          id?: string
+          name: string
+          position?: number
+          project_id: string
+          updated_at?: string
+        }
+        Update: {
+          color?: string
+          created_at?: string
+          id?: string
+          name?: string
+          position?: number
+          project_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "task_groups_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       tasks: {
         Row: {
           color: string | null
           created_at: string
           description: string
           end_date: string | null
+          group_id: string | null
           group_name: string | null
           id: string
           is_milestone: boolean
@@ -365,6 +405,7 @@ export type Database = {
           created_at?: string
           description?: string
           end_date?: string | null
+          group_id?: string | null
           group_name?: string | null
           id?: string
           is_milestone?: boolean
@@ -381,6 +422,7 @@ export type Database = {
           created_at?: string
           description?: string
           end_date?: string | null
+          group_id?: string | null
           group_name?: string | null
           id?: string
           is_milestone?: boolean
@@ -398,6 +440,13 @@ export type Database = {
             columns: ["project_id", "parent_id"]
             isOneToOne: false
             referencedRelation: "tasks"
+            referencedColumns: ["project_id", "id"]
+          },
+          {
+            foreignKeyName: "tasks_project_group_fk"
+            columns: ["project_id", "group_id"]
+            isOneToOne: false
+            referencedRelation: "task_groups"
             referencedColumns: ["project_id", "id"]
           },
           {

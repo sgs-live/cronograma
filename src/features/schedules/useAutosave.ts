@@ -46,6 +46,7 @@ function toTaskWrite(task: TaskRow): TaskWrite {
     color: task.color,
     position: task.position,
     is_milestone: task.is_milestone,
+    group_id: task.group_id,
     group_name: task.group_name,
   }
 }

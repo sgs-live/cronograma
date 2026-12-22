@@ -9,6 +9,7 @@ import {
   Info,
   ListPlus,
   LoaderCircle,
+  Palette,
   PanelLeftClose,
   PanelLeftOpen,
   Pencil,
@@ -42,17 +43,19 @@ import {
   applyReparentTask,
   computeEffectiveRanges,
   hasChildren as taskHasChildren,
-  listGroups,
   nextPosition,
   planTaskDeletion,
   type TaskDeletionMode,
 } from '@/domain/tasks'
+import { countTasksByGroup } from '@/domain/groups'
 import { formatDateTimeBR, todayISO } from '@/lib/dates'
 import { listDependencies } from '@/services/dependencies'
+import { createGroup, deleteGroup, listGroups, updateGroup } from '@/services/groups'
 import { getProject, fetchProjectRole, updateProject } from '@/services/projects'
 import { listTasks } from '@/services/tasks'
-import type { DependencyRow, ProjectRole, ProjectWithOwner, TaskRow } from '@/types/domain'
+import type { DependencyRow, GroupRow, ProjectRole, ProjectWithOwner, TaskRow } from '@/types/domain'
 import { DeleteTasksDialog } from './components/DeleteTasksDialog'
+import { GroupsDialog } from './components/GroupsDialog'
 import { ProjectFormDialog } from './components/ProjectFormDialog'
 import { ShareDialog } from './components/ShareDialog'
 import { TaskDialog, type TaskDraft } from './components/TaskDialog'
@@ -115,6 +118,7 @@ export function SchedulePage() {
   const [role, setRole] = useState<ProjectRole | null>(null)
   const [tasks, setTasks] = useState<TaskRow[]>([])
   const [dependencies, setDependencies] = useState<DependencyRow[]>([])
+  const [groups, setGroups] = useState<GroupRow[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [notFound, setNotFound] = useState(false)
@@ -130,6 +134,10 @@ export function SchedulePage() {
   const [descriptionOpen, setDescriptionOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
   const [deleteConfirm, setDeleteConfirm] = useState<string[] | null>(null)
+  // Painel de grupos: define a cor de cada grupo do cronograma.
+  const [groupsOpen, setGroupsOpen] = useState(false)
+  const [groupBusy, setGroupBusy] = useState(false)
+  const [groupError, setGroupError] = useState<string | null>(null)
   // Como tratar as subtarefas aninhadas na exclusão.
   const [deleteMode, setDeleteMode] = useState<TaskDeletionMode>('promote')
   // Tabela de atividades recolhida como gaveta: o gráfico ocupa toda a largura do viewport.
@@ -153,10 +161,11 @@ export function SchedulePage() {
           setIsLoading(false)
           return
         }
-        const [loadedRole, loadedTasks, loadedDependencies] = await Promise.all([
+        const [loadedRole, loadedTasks, loadedDependencies, loadedGroups] = await Promise.all([
           fetchProjectRole(projectId, userId, loadedProject.owner_id),
           listTasks(projectId),
           listDependencies(projectId),
+          listGroups(projectId),
         ])
         if (cancelled) return
         tasksRef.current = loadedTasks
@@ -165,6 +174,7 @@ export function SchedulePage() {
         setRole(loadedRole)
         setTasks(loadedTasks)
         setDependencies(loadedDependencies)
+        setGroups(loadedGroups)
         setIsLoading(false)
       } catch (err) {
         if (cancelled) return
@@ -183,8 +193,8 @@ export function SchedulePage() {
 
   // Período efetivo exibido na grade: união do prazo próprio com o dos filhos.
   const effectiveRanges = useMemo(() => computeEffectiveRanges(tasks), [tasks])
-  // Grupos ja usados no cronograma, usados como sugestao no dialogo de atividade.
-  const groups = useMemo(() => listGroups(tasks), [tasks])
+  // Quantidade de atividades por grupo, exibida no painel de grupos.
+  const groupTaskCounts = useMemo(() => countTasksByGroup(tasks), [tasks])
 
   const selectedTaskIds = useMemo(() => {
     const existing = new Set(tasks.map((task) => task.id))
@@ -371,10 +381,12 @@ export function SchedulePage() {
         start_date: draft.start_date,
         end_date: draft.is_milestone ? draft.start_date : draft.end_date,
         progress: draft.is_milestone ? 0 : draft.progress,
-        color: draft.color,
+        color: null,
         position: nextPosition(current, newParentId),
         is_milestone: draft.is_milestone,
-        group_name: draft.group_name,
+        group_id: draft.group_id,
+        // Espelho do grupo: o banco preenche com o nome do grupo vinculado.
+        group_name: groups.find((group) => group.id === draft.group_id)?.name ?? null,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       }
@@ -416,11 +428,13 @@ export function SchedulePage() {
         name: draft.name,
         description: draft.description,
         progress: hasKids ? draft.progress : draft.is_milestone ? 0 : draft.progress,
-        color: draft.color,
+        color: null,
         is_milestone: hasKids ? false : draft.is_milestone,
         start_date: hasKids ? existing.start_date : draft.start_date,
         end_date: hasKids ? existing.end_date : draft.is_milestone ? draft.start_date : draft.end_date,
-        group_name: draft.group_name,
+        group_id: draft.group_id,
+        // Espelho do grupo: enviado junto do id para que a desvinculação seja respeitada.
+        group_name: groups.find((group) => group.id === draft.group_id)?.name ?? null,
       }
       replaceTasks(base.map((task) => (task.id === existing.id ? merged : task)))
       const upserts = new Map<string, TaskRow>()
@@ -449,6 +463,56 @@ export function SchedulePage() {
     setDeleteConfirm(null)
     setSelectedIds([])
     setTaskDialog(null)
+  }
+
+  // ----- Grupos -----
+  // Recarrega grupos e atividades: excluir um grupo deixa as atividades sem grupo.
+  const refreshGroups = useCallback(async () => {
+    if (!projectId) return
+    const [freshGroups, freshTasks] = await Promise.all([listGroups(projectId), listTasks(projectId)])
+    setGroups(freshGroups)
+    replaceTasks(freshTasks)
+  }, [projectId, replaceTasks])
+
+  const runGroupAction = useCallback(
+    async (action: () => Promise<void>) => {
+      setGroupBusy(true)
+      setGroupError(null)
+      try {
+        await action()
+        await refreshGroups()
+      } catch (err) {
+        setGroupError(err instanceof Error ? err.message : 'Não foi possível salvar o grupo.')
+      } finally {
+        setGroupBusy(false)
+      }
+    },
+    [refreshGroups],
+  )
+
+  function handleGroupCreate(name: string, color: string) {
+    if (!projectId) return
+    void runGroupAction(async () => {
+      await createGroup(projectId, { name, color, position: groups.length })
+    })
+  }
+
+  function handleGroupRename(groupId: string, name: string) {
+    void runGroupAction(async () => {
+      await updateGroup(groupId, { name })
+    })
+  }
+
+  function handleGroupRecolor(groupId: string, color: string) {
+    void runGroupAction(async () => {
+      await updateGroup(groupId, { color })
+    })
+  }
+
+  function handleGroupDelete(groupId: string) {
+    void runGroupAction(async () => {
+      await deleteGroup(groupId)
+    })
   }
 
   // ----- Render -----
@@ -499,10 +563,9 @@ export function SchedulePage() {
             start_date: baseDate,
             end_date: baseDate,
             progress: 0,
-            color: null,
             is_milestone: false,
             parent_id: taskDialog.parentId,
-            group_name: null,
+            group_id: null,
           }}
           onSubmit={handleTaskSubmit}
           onClose={() => setTaskDialog(null)}
@@ -528,10 +591,9 @@ export function SchedulePage() {
               start_date: start,
               end_date: end,
               progress: task.progress,
-              color: task.color,
               is_milestone: task.is_milestone,
               parent_id: task.parent_id ?? null,
-              group_name: task.group_name ?? null,
+              group_id: task.group_id ?? null,
             }}
             onSubmit={taskDialog.mode === 'edit' ? handleTaskSubmit : undefined}
             onClose={() => setTaskDialog(null)}
@@ -572,6 +634,10 @@ export function SchedulePage() {
             <SaveIndicator status={autosave.status} />
           </p>
           <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" onClick={() => setGroupsOpen(true)}>
+              <Palette aria-hidden="true" />
+              Grupos
+            </Button>
             <Button variant="outline" size="sm" onClick={() => setDescriptionOpen(true)}>
               <FileText aria-hidden="true" />
               Descrição
@@ -732,6 +798,7 @@ export function SchedulePage() {
             key={project.id + '-' + ganttKey}
             tasks={tasks}
             dependencies={dependencies}
+            groups={groups}
             readonly={!canEdit}
             collapsedIds={collapsedIds}
             selectedIds={selectedTaskIds}
@@ -785,6 +852,21 @@ export function SchedulePage() {
             }
           }}
           onClose={() => setProjectDialogOpen(false)}
+        />
+      ) : null}
+
+      {groupsOpen ? (
+        <GroupsDialog
+          groups={groups}
+          taskCounts={groupTaskCounts}
+          canEdit={canEdit}
+          busy={groupBusy}
+          error={groupError}
+          onCreate={handleGroupCreate}
+          onRename={handleGroupRename}
+          onRecolor={handleGroupRecolor}
+          onDelete={handleGroupDelete}
+          onClose={() => setGroupsOpen(false)}
         />
       ) : null}
 

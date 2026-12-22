@@ -13,8 +13,8 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { listParentCandidates, type GroupOption } from '@/domain/tasks'
-import type { TaskRow } from '@/types/domain'
+import { listParentCandidates } from '@/domain/tasks'
+import type { GroupRow, TaskRow } from '@/types/domain'
 import { isValidISODate } from '@/lib/dates'
 
 export interface TaskDraft {
@@ -23,24 +23,12 @@ export interface TaskDraft {
   start_date: string
   end_date: string
   progress: number
-  color: string | null
   is_milestone: boolean
   /** Atividade que agrupa esta atividade (null = nível raiz). */
   parent_id: string | null
-  /** Grupo da atividade, exibido na coluna "Grupo" da grade. */
-  group_name: string | null
+  /** Grupo da atividade: define a cor exibida no gráfico. */
+  group_id: string | null
 }
-
-const TASK_COLOR_PALETTE = [
-  '#2563eb',
-  '#16a34a',
-  '#d97706',
-  '#dc2626',
-  '#7c3aed',
-  '#0891b2',
-  '#db2777',
-  '#475569',
-]
 
 interface TaskDialogProps {
   mode: 'create' | 'edit' | 'view'
@@ -51,8 +39,8 @@ interface TaskDialogProps {
   tasks?: TaskRow[]
   /** Id da atividade sendo editada (usado para excluir a própria descendência da lista de pais). */
   taskId?: string | null
-  /** Grupos já usados no cronograma, para sugerir e reaproveitar cores. */
-  groups?: GroupOption[]
+  /** Grupos do cronograma: a cor exibida vem sempre do grupo escolhido. */
+  groups?: GroupRow[]
   onSubmit?: (draft: TaskDraft) => void
   onClose: () => void
 }
@@ -74,10 +62,9 @@ export function TaskDialog({
   const [startDate, setStartDate] = useState(initial.start_date)
   const [endDate, setEndDate] = useState(initial.end_date)
   const [progress, setProgress] = useState(String(initial.progress))
-  const [color, setColor] = useState<string | null>(initial.color)
   const [isMilestone, setIsMilestone] = useState(initial.is_milestone)
   const [parentId, setParentId] = useState<string | null>(initial.parent_id ?? null)
-  const [groupName, setGroupName] = useState(initial.group_name ?? '')
+  const [groupId, setGroupId] = useState<string | null>(initial.group_id ?? null)
   const [error, setError] = useState<string | null>(null)
 
   // Candidatos a pai: exclui a própria atividade e sua descendência.
@@ -142,10 +129,9 @@ export function TaskDialog({
       start_date: finalStart,
       end_date: finalEnd,
       progress: isSummary ? Math.min(100, Math.max(0, Math.round(Number(progress) || 0))) : finalProgress,
-      color,
       is_milestone: isSummary ? false : isMilestone,
       parent_id: parentId,
-      group_name: groupName.trim() ? groupName.trim() : null,
+      group_id: groupId,
     })
   }
 
@@ -192,28 +178,22 @@ export function TaskDialog({
 
           <div className="space-y-1.5">
             <Label htmlFor="task-group">Grupo</Label>
-            <input
+            <select
               id="task-group"
-              list="task-group-options"
-              className="h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base transition-colors outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50 md:text-sm dark:bg-input/30"
-              value={groupName}
+              className="h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50 md:text-sm dark:bg-input/30"
+              value={groupId ?? ''}
               disabled={readOnly}
-              placeholder="Ex.: Bot de Restrição"
-              onChange={(event) => {
-                const value = event.target.value
-                setGroupName(value)
-                // Ao escolher um grupo já usado, a cor do grupo é reaproveitada.
-                const match = groups.find((group) => group.name === value)
-                if (match?.color) setColor(match.color)
-              }}
-            />
-            <datalist id="task-group-options">
+              onChange={(event) => setGroupId(event.target.value === '' ? null : event.target.value)}
+            >
+              <option value="">Sem grupo (cor neutra)</option>
               {groups.map((group) => (
-                <option key={group.name} value={group.name} />
+                <option key={group.id} value={group.id}>
+                  {group.name}
+                </option>
               ))}
-            </datalist>
+            </select>
             <p className="text-xs text-muted-foreground">
-              Agrupa as atividades na coluna &quot;Grupo&quot; da tabela, sem criar linhas extras no gráfico.
+              A cor da atividade vem do grupo. Para criar ou alterar grupos, use &quot;Grupos&quot; no topo do cronograma.
             </p>
           </div>
 
@@ -310,38 +290,6 @@ export function TaskDialog({
               onChange={(event) => setProgress(event.target.value)}
               disabled={readOnly || isMilestone}
             />
-          </div>
-
-          <div className="space-y-2">
-            <Label>Cor de identificação</Label>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setColor(null)}
-                disabled={readOnly}
-                className={
-                  'inline-flex h-7 items-center rounded-md border px-2 text-xs transition-colors disabled:opacity-50 ' +
-                  (color === null ? 'border-primary bg-primary/10 text-foreground' : 'border-border text-muted-foreground hover:bg-muted')
-                }
-              >
-                Padrão
-              </button>
-              {TASK_COLOR_PALETTE.map((swatch) => (
-                <button
-                  key={swatch}
-                  type="button"
-                  onClick={() => setColor(swatch)}
-                  disabled={readOnly}
-                  aria-label={'Selecionar cor ' + swatch}
-                  aria-pressed={color === swatch}
-                  className={
-                    'size-7 rounded-md ring-offset-2 ring-offset-background transition-all disabled:opacity-50 ' +
-                    (color === swatch ? 'ring-2 ring-ring' : 'ring-1 ring-foreground/10')
-                  }
-                  style={{ backgroundColor: swatch }}
-                />
-              ))}
-            </div>
           </div>
 
           <DialogFooter>

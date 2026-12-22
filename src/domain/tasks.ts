@@ -133,10 +133,8 @@ export function planTaskDeletion(tasks: TaskRow[], targetIds: string[], mode: Ta
   if (mode === 'promote') {
     // Cada filha de uma atividade excluída sobe para o nível que a mãe ocupava.
     const newParentByChild = new Map<string, string | null>()
-    // Nome do grupo que as filhas herdam quando o pai (grupo) é removido.
-    const originNameByChild = new Map<string, string>()
-    // Cor do grupo, herdada junto com o nome.
-    const originColorByChild = new Map<string, string | null>()
+
+
     const affectedParents = new Set<string | null>()
     for (const targetId of targets) {
       const target = originalById.get(targetId)
@@ -146,8 +144,6 @@ export function planTaskDeletion(tasks: TaskRow[], targetIds: string[], mode: Ta
       for (const childId of childrenByParent.get(targetId) ?? []) {
         if (removedSet.has(childId)) continue
         newParentByChild.set(childId, newParent)
-        originNameByChild.set(childId, target.name)
-        originColorByChild.set(childId, target.color ?? null)
       }
     }
 
@@ -174,14 +170,9 @@ export function planTaskDeletion(tasks: TaskRow[], targetIds: string[], mode: Ta
         if (!task) return
         const newParent = newParentByChild.get(id)
         if (newParent !== undefined) {
+          // O grupo é independente da hierarquia: as filhas mantêm o próprio grupo.
           task.parent_id = newParent
           promotedIds.push(id)
-          // As filhas do grupo removido passam a pertencer a esse grupo,
-          // heredando tambem a cor de identificacao do grupo.
-          const origin = originNameByChild.get(id)
-          if (origin && !task.group_name) task.group_name = origin
-          const originColor = originColorByChild.get(id)
-          if (originColor && !task.color) task.color = originColor
         }
         task.position = index
       })
@@ -191,12 +182,7 @@ export function planTaskDeletion(tasks: TaskRow[], targetIds: string[], mode: Ta
   const changed = next.filter((task) => {
     const original = originalById.get(task.id)
     if (!original) return false
-    return (
-      original.parent_id !== task.parent_id ||
-      original.position !== task.position ||
-      original.group_name !== task.group_name ||
-      original.color !== task.color
-    )
+    return original.parent_id !== task.parent_id || original.position !== task.position
   })
 
   return { removedIds, changed, promotedIds, tasks: next, descendantsCount: descendants.length }
@@ -351,35 +337,6 @@ export function listParentCandidates(tasks: TaskRow[], taskId: string | null): P
   }
   visit(null, 0)
   return result
-}
-
-export interface GroupOption {
-  name: string
-  color: string | null
-}
-
-/**
- * Grupos existentes no cronograma, com a cor usada pelas atividades do grupo.
- * Permite sugerir grupos já usados e manter uma cor por grupo.
- */
-export function listGroups(tasks: TaskRow[]): GroupOption[] {
-  const byName = new Map<string, string | null>()
-  for (const task of tasks) {
-    const name = task.group_name?.trim()
-    if (!name) continue
-    if (!byName.has(name)) byName.set(name, null)
-    if (!byName.get(name) && task.color) byName.set(name, task.color)
-  }
-  return [...byName.entries()]
-    .map(([name, color]) => ({ name, color }))
-    .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
-}
-
-/** Rótulo de grupo por atividade, usado na coluna "Grupo" da grade. */
-export function buildGroupLabels(tasks: TaskRow[]): Map<string, string> {
-  const labels = new Map<string, string>()
-  for (const task of tasks) labels.set(task.id, task.group_name?.trim() ?? '')
-  return labels
 }
 
 /**

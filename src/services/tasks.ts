@@ -14,6 +14,7 @@ export type TaskWrite = Pick<
   | 'color'
   | 'position'
   | 'is_milestone'
+  | 'group_id'
   | 'group_name'
 >
 

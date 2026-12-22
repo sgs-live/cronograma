@@ -7,6 +7,7 @@ type GanttTables = Database['gantt']['Tables']
 export type ProjectRow = GanttTables['projects']['Row']
 export type TaskRow = GanttTables['tasks']['Row']
 export type DependencyRow = GanttTables['dependencies']['Row']
+export type GroupRow = GanttTables['task_groups']['Row']
 
 export interface Profile {
   id: string

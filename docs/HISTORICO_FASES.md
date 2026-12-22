@@ -1,4 +1,4 @@
-# Histórico da construção (Fases 1 a 6)
+# Histórico da construção (Fases 1 a 7)
 
 Registro cronológico das decisões, entregas, commits, migrações e verificações de cada fase. Commits no repositório `sgs-live/cronograma` (branch `main`); cada push dispara o workflow *Deploy to GitHub Pages*.
 
@@ -10,6 +10,7 @@ Registro cronológico das decisões, entregas, commits, migrações e verificaç
 | 4 | Dashboard: busca, duplicação e gerenciamento | `8e5e8e7` | `51023206195` ✓ | `…0003_duplicate_project` | 17 casos novos |
 | 5 | Composições | `45633cc` | `51026727643` ✓ | `…0004_create_composition` | 23 casos novos |
 | 6 | Acabamento, testes permanentes e documentação | `608f7ce` | `51028518462` | — | 104 casos reexecutados |
+| 7 | Grupos como entidades e cor por progresso | pendente | — | `…0006_add_task_groups` | — |
 
 ## Diagnóstico inicial (antes da Fase 1, somente leitura)
 
@@ -105,7 +106,20 @@ Registro cronológico das decisões, entregas, commits, migrações e verificaç
 
 **Verificação:** `npm run build`, `npm run lint` e `npm test` passam; commit `608f7ce`; deploy `51028518462` com sucesso; site 200 com os chunks lazy publicados.
 
+## Fase 7 — Grupos como entidades e cor por progresso
+
+**Problema levantado pelo usuário:** o grupo era apenas um texto livre na atividade (`group_name`) e a cor do grupo era deduzida da cor de uma atividade qualquer do grupo; além disso, a barra usava azul (cor de preenchimento padrão do SVAR) na parte concluída.
+
+**Decisões:** o grupo passa a ser entidade de primeira classe (`gantt.task_groups`, com nome e cor definidos em um único lugar); a cor da atividade vem sempre do grupo (sem cor por atividade); na barra, a parte concluída usa a cor do grupo **sólida** e a parte pendente usa a mesma cor **translúcida** (100% sólida, 0% translúcida).
+
+**Entregas:**
+- Migração `20261222000006_add_task_groups.sql`: tabela `task_groups`, FK `tasks.group_id`, RLS (4 políticas), gatilhos `sync_task_group` / `clear_tasks_group_on_delete` / `rename_tasks_group`, backfill dos grupos já usados (2 grupos, com as cores que as atividades já tinham) e `duplicate_project` copiando os grupos.
+- Migração `20261222000007_fix_group_unlink.sql`: corrigido o gatilho de exclusão de grupo, que re-vinculava as atividades pelo rótulo legado e falhava por violação de chave estrangeira.
+- `src/domain/groups.ts` (regras de cor puras), `src/services/groups.ts` (CRUD), `GroupsDialog` (painel de grupos no editor), `TaskDialog` com seletor de grupo e sem cor por atividade, composição usando a cor do grupo de origem.
+- Migração aplicada pela API de gerenciamento do Supabase — o `supabase db push` é bloqueado pelo histórico de migrações compartilhado do projeto — e registrada com `supabase migration repair --status applied`.
+- Testes de domínio: 15 grupos (`npm test`), lint e build passando.
+
 ## Estado final
 
-- Todas as fases planejadas (1 a 6) concluídas e publicadas em `https://sgs-live.github.io/cronograma/`.
+- Todas as fases planejadas (1 a 7) concluídas e publicadas em `https://sgs-live.github.io/cronograma/`.
 - Pontos em aberto/limitações registradas no README (dependências apenas FS na UI; recursos PRO do SVAR não usados; sem testes E2E com credenciais reais; validação de entrega de e-mail de recuperação dependente do SMTP; duplicação não cobre composições; avisos não bloqueantes de Node 20 nas actions e `EBADENGINE` de dependências de desenvolvimento do ESLint no Node local 22.15).

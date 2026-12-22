@@ -86,21 +86,24 @@ Checklist de validação manual (requer acesso a uma caixa de entrada cadastrada
 ### Como aplicar novas migrações
 
 1. Criar o arquivo em `supabase/migrations/<timestamp>_<nome>.sql`.
-2. Aplicar de forma transacional via API de gerenciamento (endpoint `POST /v1/projects/<ref>/database/query` com `BEGIN; <sql>; COMMIT;` e token do CLI) **ou**, com a senha do banco em mãos, `supabase db push`.
-3. Rodar `NOTIFY pgrst, 'reload schema'` (ou incluir na migração).
-4. Regerar tipos: `supabase gen types typescript --project-id rdkvvigjmowtvhxqlrnp --schema gantt > src/types/database.types.ts`.
-5. Reexecutar as suítes SQL (ver abaixo) e `npm run check`.
+2. Registrar no histórico do CLI as versões já aplicadas fora dele: `supabase migration repair --status applied <versões>`. Sem isso, `supabase db push` aborta com “Remote migration versions not found in local migrations directory”, porque o banco compartilhado carrega as versões de migração de outros sistemas, que não existem no diretório local.
+3. Aplicar de forma transacional via API de gerenciamento (endpoint `POST /v1/projects/<ref>/database/query` com `BEGIN; <sql>; COMMIT;` e token do CLI). O token do CLI fica no Gerenciador de Credenciais do Windows, no alvo `Supabase CLI:supabase`.
+4. Registrar a nova versão no histórico do CLI: `supabase migration repair --status applied <timestamp>`.
+5. Rodar `NOTIFY pgrst, 'reload schema'` (ou incluir na migração).
+6. Regerar tipos: `supabase gen types typescript --project-id rdkvvigjmowtvhxqlrnp --schema gantt > src/types/database.types.ts`.
+7. Reexecutar as suítes SQL (ver abaixo) e `npm run check`.
 
 ## Testes
 
 ### Domínio (`npm test`)
 
 ```bash
-npm test        # tsx scripts/check-domain.ts — 8 grupos de testes
+npm test        # tsx scripts/check-domain.ts — 15 grupos de testes
 npm run check   # lint + build + testes de domínio
 ```
 
-Cobre: utilitários de data sem fuso; mapeamento de tarefas/resumo/marcos/cores para o SVAR; patch de `update-task` (arrastar, redimensionar, progresso, texto, resumo, marco); `applyMoveTask`/`applyIndentTask`; subárvore/posição/ordenação; detecção de duplicidade e ciclos de dependência; mapeamento de composição (grupos, namespace, visibilidade, cores, dependências internas, recolhimento).
+Cobre: utilitários de data sem fuso; mapeamento de tarefas/resumo/marcos/cores para o SVAR; patch de `update-task` (arrastar, redimensionar, progresso, texto, resumo, marco); `applyMoveTask`/`applyIndentTask`; subárvore/posição/ordenação; detecção de duplicidade e ciclos de dependência; mapeamento de composição (grupos, namespace, visibilidade, cores, dependências internas, recolhimento); cor por grupo (parte concluída sólida, parte pendente translúcida, marcos, atividade sem grupo) e independência entre grupo e hierarquia.
+
 
 ### Suítes SQL
 

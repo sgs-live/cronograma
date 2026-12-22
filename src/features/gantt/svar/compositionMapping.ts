@@ -1,6 +1,7 @@
 import type { ILink, ITask } from '@svar-ui/react-gantt'
+import { buildBarColorStyle, indexGroups, resolveGroupColor, type BarColorInput } from '@/domain/groups'
 import { addDays, parseISODate } from '@/lib/dates'
-import type { DependencyRow, DependencyType, TaskRow } from '@/types/domain'
+import type { DependencyRow, DependencyType, GroupRow, TaskRow } from '@/types/domain'
 import { buildSvarTasks, LINK_TO_SVAR } from './mapping'
 
 export interface CompositionSource {
@@ -10,6 +11,8 @@ export interface CompositionSource {
   visible: boolean
   tasks: TaskRow[]
   dependencies: DependencyRow[]
+  /** Grupos do cronograma de origem: definem a cor das atividades. */
+  groups: GroupRow[]
 }
 
 export interface CompositionDataset {
@@ -38,7 +41,7 @@ function safeColor(value: string | null | undefined): string | null {
  * Monta o dataset combinado (somente leitura) para o SVAR:
  * - Cada cronograma visível vira um grupo (tarefa resumo virtual) com a cor de identificação.
  * - Os IDs são prefixados pelo id do cronograma, preservando a identidade das atividades.
- * - Atividades sem cor própria herdam a cor do cronograma de origem.
+ * - Atividades sem grupo próprio herdam a cor do cronograma de origem.
  * - Dependências são mantidas apenas dentro de cada cronograma (nunca entre projetos).
  * - O intervalo temporal é obtido automaticamente pelo SVAR a partir das datas de todos os grupos.
  */
@@ -56,6 +59,7 @@ export function buildCompositionDataset(
     const projectColor = safeColor(source.color) ?? FALLBACK_COLOR
     const groupId = groupNodeId(source.projectId)
     const taskIds = new Set(source.tasks.map((task) => task.id))
+    const groupsIndex = indexGroups(source.groups)
 
     const collapsedWithin = new Set(
       source.tasks.filter((task) => collapsedNodeIds.has(taskNodeId(source.projectId, task.id))).map((task) => task.id),
@@ -64,20 +68,20 @@ export function buildCompositionDataset(
 
     let minStart: string | null = null
     let maxEnd: string | null = null
+    const bars: BarColorInput[] = []
     for (const task of source.tasks) {
       if (task.start_date && (!minStart || task.start_date < minStart)) minStart = task.start_date
       const end = task.end_date ?? task.start_date
       if (end && (!maxEnd || end > maxEnd)) maxEnd = end
 
-      const effectiveColor = safeColor(task.color) ?? projectColor
-      rules.push(
-        '.cg-gantt-host .wx-bar[data-task-id="' +
-          taskNodeId(source.projectId, task.id) +
-          '"]{background-color:' +
-          effectiveColor +
-          ';border-color:rgba(15,23,42,.25);}',
-      )
+      // A cor vem do grupo da atividade; sem grupo, vale a cor do cronograma.
+      bars.push({
+        nodeId: taskNodeId(source.projectId, task.id),
+        color: resolveGroupColor(task.group_id, groupsIndex) ?? projectColor,
+        isMilestone: task.is_milestone,
+      })
     }
+    rules.push(buildBarColorStyle(bars))
 
     // Grupo do cronograma (vem antes dos filhos para manter a ordem de apresentação).
     tasks.push({

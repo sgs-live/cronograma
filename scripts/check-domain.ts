@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { applySvarTaskPatch, buildColorStyle, buildSvarLinks, buildSvarTasks } from '../src/features/gantt/svar/mapping'
 import { buildCompositionDataset, groupNodeId, taskNodeId } from '../src/features/gantt/svar/compositionMapping'
-import { applyIndentTask, applyMoveTask, applyReparentTask, buildGroupLabels, collectSubtreeIds, computeEffectiveRanges, listGroups, listParentCandidates, nextPosition, planTaskDeletion, sortTasksParentsFirst } from '../src/domain/tasks'
+import { applyIndentTask, applyMoveTask, applyReparentTask, collectSubtreeIds, computeEffectiveRanges, listParentCandidates, nextPosition, planTaskDeletion, sortTasksParentsFirst } from '../src/domain/tasks'
+import { buildGroupLabels, countTasksByGroup, indexGroups, NEUTRAL_GROUP_COLOR, taskColor, withAlpha } from '../src/domain/groups'
 import { hasDependency, wouldCreateDependencyCycle } from '../src/domain/dependencies'
 import { addDays, addDaysISO, formatISODate, parseISODate, svarDateToISO, todayISO } from '../src/lib/dates'
-import type { DependencyRow, TaskRow } from '../src/types/domain'
+import type { DependencyRow, GroupRow, TaskRow } from '../src/types/domain'
 
 let passed = 0
 function check(name: string, fn: () => void) {
@@ -29,6 +30,19 @@ const baseTask = (over: Partial<TaskRow>): TaskRow => ({
   color: null,
   position: 0,
   is_milestone: false,
+  group_id: null,
+  group_name: null,
+  created_at: '2026-01-01T00:00:00Z',
+  updated_at: '2026-01-01T00:00:00Z',
+  ...over,
+})
+
+const baseGroup = (over: Partial<GroupRow>): GroupRow => ({
+  id: 'G1',
+  project_id: 'p',
+  name: 'Grupo',
+  color: '#16a34a',
+  position: 0,
   created_at: '2026-01-01T00:00:00Z',
   updated_at: '2026-01-01T00:00:00Z',
   ...over,
@@ -45,7 +59,7 @@ check('datas: utilitários sem fuso', () => {
 // ---------- Mapeamento de tarefas ----------
 const tasks: TaskRow[] = [
   baseTask({ id: 'p1', name: 'Fase 1', position: 0, start_date: '2026-01-01', end_date: '2026-01-02' }),
-  baseTask({ id: 't1', parent_id: 'p1', name: 'Tarefa 1', position: 0, start_date: '2026-01-05', end_date: '2026-01-09', progress: 40, color: '#2563eb' }),
+  baseTask({ id: 't1', parent_id: 'p1', name: 'Tarefa 1', position: 0, start_date: '2026-01-05', end_date: '2026-01-09', progress: 40, group_id: 'G1' }),
   baseTask({ id: 't2', parent_id: 'p1', name: 'Tarefa 2', position: 1, start_date: '2026-01-12', end_date: '2026-01-15' }),
   baseTask({ id: 'm1', parent_id: 'p1', name: 'Marco', position: 2, start_date: '2026-01-20', end_date: '2026-01-20', is_milestone: true }),
   baseTask({ id: 'r1', name: 'Raiz', position: 1, start_date: '2026-02-01', end_date: '2026-02-03', progress: 100 }),
@@ -70,7 +84,13 @@ check('mapeamento: resumo, tarefas, marcos, datas e cores', () => {
   assert.equal(formatISODate(sm1.start as Date), '2026-01-20')
   assert.equal(sm1.end, undefined)
   assert.equal(svar.find((t) => t.id === 'r1')!.parent, undefined)
-  assert.ok(buildColorStyle(tasks).includes('[data-task-id="t1"]{background-color:#2563eb;'))
+  // A cor vem do grupo da atividade: parte pendente translúcida e parte concluída sólida.
+  assert.ok(
+    buildColorStyle(tasks, [baseGroup({ id: 'G1' })]).includes(
+      '.wx-bar[data-task-id="t1"]{background-color:rgba(22, 163, 74, 0.28);',
+    ),
+    'a parte pendente da barra usa a cor do grupo translúcida',
+  )
 })
 
 check('mapeamento: patch de update-task (arrastar, redimensionar, progresso, texto, resumo, marco)', () => {
@@ -258,47 +278,86 @@ check('hierarquia: candidatos a pai excluem a própria descendência e seguem a 
   assert.deepEqual(withoutT1.map((c) => c.id), ['p1', 't2', 'm1', 'r1'])
 })
 
-check('cor: filhas herdam a cor do ancestral mais próximo', () => {
+check('cor: a cor vem do grupo, com a parte concluída sólida e a pendente translúcida', () => {
+  const groups = [baseGroup({ id: 'G1', color: '#16a34a' }), baseGroup({ id: 'G2', color: '#0891b2' })]
+  const index = indexGroups(groups)
   const colored: TaskRow[] = [
-    baseTask({ id: 'g', name: 'Grupo', color: '#2563eb' }),
-    baseTask({ id: 'c1', parent_id: 'g', name: 'Filha 1', color: null }),
-    baseTask({ id: 'c2', parent_id: 'c1', name: 'Neta', color: null }),
-    baseTask({ id: 'c3', parent_id: 'g', name: 'Filha 2', color: '#16a34a' }),
-    baseTask({ id: 'c4', name: 'Sem grupo', color: null }),
+    baseTask({ id: 'a', name: 'Concluída', group_id: 'G1', progress: 100 }),
+    baseTask({ id: 'b', name: 'Em andamento', group_id: 'G1', progress: 40 }),
+    baseTask({ id: 'c', name: 'Por iniciar', group_id: 'G1', progress: 0 }),
+    baseTask({ id: 'd', name: 'Outro grupo', group_id: 'G2', progress: 70 }),
+    baseTask({ id: 'e', name: 'Sem grupo', progress: 0 }),
+    baseTask({ id: 'm', name: 'Marco', group_id: 'G1', is_milestone: true }),
   ]
-  const style = buildColorStyle(colored)
-  assert.ok(style.includes('[data-task-id="g"]{background-color:#2563eb;'))
-  assert.ok(style.includes('[data-task-id="c1"]{background-color:#2563eb;'))
-  assert.ok(style.includes('[data-task-id="c2"]{background-color:#2563eb;'))
-  assert.ok(style.includes('[data-task-id="c3"]{background-color:#16a34a;'))
-  assert.ok(!style.includes('c4'))
+
+  const style = buildColorStyle(colored, groups)
+
+  // A cor efetiva de cada atividade é a cor do seu grupo.
+  assert.equal(taskColor(colored[0], index), '#16a34a')
+  assert.equal(taskColor(colored[3], index), '#0891b2')
+  assert.equal(taskColor(colored[4], index), NEUTRAL_GROUP_COLOR)
+
+  // Parte pendente: a cor do grupo translúcida.
+  assert.ok(
+    style.includes('.wx-bar[data-task-id="a"]{background-color:rgba(22, 163, 74, 0.28);'),
+    'a parte pendente usa a cor do grupo translúcida',
+  )
+  assert.ok(
+    style.includes('.wx-bar[data-task-id="d"]{background-color:rgba(8, 145, 178, 0.28);'),
+    'a parte pendente da atividade do outro grupo usa a cor translúcida do grupo',
+  )
+  // Atividade sem grupo usa a cor neutra.
+  assert.ok(
+    style.includes('.wx-bar[data-task-id="e"]{background-color:' + withAlpha(NEUTRAL_GROUP_COLOR, 0.28) + ';'),
+    'atividade sem grupo usa a cor neutra',
+  )
+
+  // Parte concluída: a cor do grupo sólida.
+  assert.ok(
+    style.includes('.wx-bar[data-task-id="a"] .wx-progress-percent{background-color:#16a34a;}'),
+    'a parte concluída usa a cor do grupo sólida',
+  )
+  assert.ok(
+    style.includes('.wx-bar[data-task-id="d"] .wx-progress-percent{background-color:#0891b2;}'),
+    'a parte concluída do outro grupo usa a cor sólida do grupo',
+  )
+
+  // Marcos não têm progresso: usam a cor sólida.
+  assert.ok(
+    style.includes('.wx-bar[data-task-id="m"]{background-color:#16a34a;'),
+    'o marco usa a cor do grupo sólida',
+  )
+  assert.ok(
+    !style.includes('.wx-bar[data-task-id="m"] .wx-progress-percent'),
+    'o marco não tem parte concluída',
+  )
 })
 
-check('grupos: rotulos, lista com cor e heranca do grupo na promocao', () => {
+check('grupos: rótulos, contagem por grupo e independência entre grupo e hierarquia', () => {
+  const groups = [baseGroup({ id: 'G1', name: 'Bot de Restrição', color: '#16a34a' }), baseGroup({ id: 'G2', name: 'Extensão Renajud', color: '#0891b2' })]
+  const index = indexGroups(groups)
   const grouped: TaskRow[] = [
-    baseTask({ id: 'g', name: 'Bot de Restricao', color: '#2563eb' }),
-    baseTask({ id: 'g1', parent_id: 'g', name: 'Especificacao', color: '#2563eb' }),
-    baseTask({ id: 'g2', parent_id: 'g', name: 'Homologacao', color: '#2563eb' }),
-    baseTask({ id: 'x', name: 'Outra', group_name: 'Extensao', color: '#7c3aed' }),
+    baseTask({ id: 'g', name: 'Pai', group_id: 'G1' }),
+    baseTask({ id: 'g1', parent_id: 'g', name: 'Especificacao', group_id: 'G1' }),
+    baseTask({ id: 'g2', parent_id: 'g', name: 'Homologacao', group_id: 'G2' }),
+    baseTask({ id: 'x', name: 'Outra' }),
   ]
 
-  const labels = buildGroupLabels(grouped)
-  assert.equal(labels.get('g'), '')
-  assert.equal(labels.get('x'), 'Extensao')
-  assert.equal(labels.size, 4)
+  const labels = buildGroupLabels(grouped, index)
+  assert.equal(labels.get('g'), 'Bot de Restrição')
+  assert.equal(labels.get('g2'), 'Extensão Renajud')
+  assert.equal(labels.get('x'), '')
 
-  const groups = listGroups(grouped)
-  assert.deepEqual(groups.map((g) => g.name), ['Extensao'])
-  assert.equal(groups[0].color, '#7c3aed')
+  const counts = countTasksByGroup(grouped)
+  assert.equal(counts.get('G1'), 2)
+  assert.equal(counts.get('G2'), 1)
 
-  // Excluir o grupo mantendo as filhas: elas sobem e passam a pertencer ao grupo do pai.
+  // Excluir o pai mantendo as filhas: elas sobem de nível e mantêm o próprio grupo.
   const plan = planTaskDeletion(grouped, ['g'], 'promote')
   assert.deepEqual(plan.removedIds, ['g'])
   assert.equal(plan.tasks.find((t) => t.id === 'g1')!.parent_id, null)
-  assert.equal(plan.tasks.find((t) => t.id === 'g1')!.group_name, 'Bot de Restricao')
-  assert.equal(plan.tasks.find((t) => t.id === 'g2')!.group_name, 'Bot de Restricao')
-  // A cor do grupo tambem e herdada, para as barras manterem a identificacao.
-  assert.equal(plan.tasks.find((t) => t.id === 'g1')!.color, '#2563eb')
+  assert.equal(plan.tasks.find((t) => t.id === 'g1')!.group_id, 'G1')
+  assert.equal(plan.tasks.find((t) => t.id === 'g2')!.group_id, 'G2')
 
   // Em cascata as filhas somem junto com o pai.
   const cascade = planTaskDeletion(grouped, ['g'], 'cascade')
@@ -324,7 +383,7 @@ check('dependências: detecção de duplicidade e ciclos diretos/indiretos', () 
 // ---------- Composições ----------
 check('composição: grupos, namespace, visibilidade, cores, dependências internas e recolhimento', () => {
   const tasksA: TaskRow[] = [
-    baseTask({ id: 'a1', project_id: 'A', name: 'A tarefa 1', start_date: '2026-02-01', end_date: '2026-02-05', color: '#dc2626' }),
+    baseTask({ id: 'a1', project_id: 'A', name: 'A tarefa 1', start_date: '2026-02-01', end_date: '2026-02-05', group_id: 'GA' }),
     baseTask({ id: 'a2', project_id: 'A', parent_id: 'a1', name: 'A subtarefa', start_date: '2026-02-02', end_date: '2026-02-03' }),
     baseTask({ id: 'a3', project_id: 'A', name: 'A marco', start_date: '2026-02-10', end_date: '2026-02-10', is_milestone: true }),
   ]
@@ -332,11 +391,12 @@ check('composição: grupos, namespace, visibilidade, cores, dependências inter
     { id: 'dA', project_id: 'A', predecessor_id: 'a2', successor_id: 'a3', type: 'FS', lag: 0, created_at: '' },
   ]
   const tasksB: TaskRow[] = [baseTask({ id: 'b1', project_id: 'B', name: 'B tarefa', start_date: '2026-01-20', end_date: '2026-01-25' })]
+  const groupsA: GroupRow[] = [baseGroup({ id: 'GA', project_id: 'A', name: 'Grupo A', color: '#dc2626' })]
   const sources = [
-    { projectId: 'A', projectName: 'Projeto A', color: '#2563eb', visible: true, tasks: tasksA, dependencies: depsA },
-    { projectId: 'B', projectName: 'Projeto B', color: '#16a34a', visible: true, tasks: tasksB, dependencies: [] },
-    { projectId: 'C', projectName: 'Projeto C', color: '#d97706', visible: false, tasks: [baseTask({ id: 'c1', project_id: 'C' })], dependencies: [] },
-    { projectId: 'D', projectName: 'Vazio', color: '#7c3aed', visible: true, tasks: [], dependencies: [] },
+    { projectId: 'A', projectName: 'Projeto A', color: '#2563eb', visible: true, tasks: tasksA, dependencies: depsA, groups: groupsA },
+    { projectId: 'B', projectName: 'Projeto B', color: '#16a34a', visible: true, tasks: tasksB, dependencies: [], groups: [] },
+    { projectId: 'C', projectName: 'Projeto C', color: '#d97706', visible: false, tasks: [baseTask({ id: 'c1', project_id: 'C' })], dependencies: [], groups: [] },
+    { projectId: 'D', projectName: 'Vazio', color: '#7c3aed', visible: true, tasks: [], dependencies: [], groups: [] },
   ]
   const ds = buildCompositionDataset(sources, new Set())
   assert.equal(ds.tasks.length, 6)
@@ -360,8 +420,26 @@ check('composição: grupos, namespace, visibilidade, cores, dependências inter
   assert.equal(ds.links[0].source, taskNodeId('A', 'a2'))
   assert.equal(ds.links[0].target, taskNodeId('A', 'a3'))
   assert.ok(ds.colorStyle.includes('[data-task-id="' + groupNodeId('A') + '"]{background-color:#2563eb;}'))
-  assert.ok(ds.colorStyle.includes('[data-task-id="' + taskNodeId('A', 'a2') + '"]{background-color:#2563eb;'))
-  assert.ok(ds.colorStyle.includes('[data-task-id="' + taskNodeId('A', 'a1') + '"]{background-color:#dc2626;'))
+  // Atividade sem grupo: vale a cor do cronograma.
+  assert.ok(
+    ds.colorStyle.includes(
+      '[data-task-id="' + taskNodeId('A', 'a2') + '"]{background-color:rgba(37, 99, 235, 0.28);',
+    ),
+    'na composição, atividade sem grupo usa a cor do cronograma',
+  )
+  // Atividade do grupo: parte pendente translúcida e parte concluída sólida.
+  assert.ok(
+    ds.colorStyle.includes(
+      '[data-task-id="' + taskNodeId('A', 'a1') + '"]{background-color:rgba(220, 38, 38, 0.28);',
+    ),
+    'na composição, a parte pendente usa a cor do grupo translúcida',
+  )
+  assert.ok(
+    ds.colorStyle.includes(
+      '[data-task-id="' + taskNodeId('A', 'a1') + '"] .wx-progress-percent{background-color:#dc2626;}',
+    ),
+    'na composição, a parte concluída usa a cor do grupo sólida',
+  )
   const ds2 = buildCompositionDataset(sources, new Set([groupNodeId('A'), taskNodeId('A', 'a1')]))
   assert.equal(ds2.tasks.find((t) => t.id === groupNodeId('A'))!.open, false)
   assert.equal(ds2.tasks.find((t) => t.id === taskNodeId('A', 'a1'))!.open, false)

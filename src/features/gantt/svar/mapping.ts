@@ -1,7 +1,14 @@
 import type { ILink, ITask } from '@svar-ui/react-gantt'
 import { computeEffectiveRanges } from '@/domain/tasks'
+import {
+  buildBarColorStyle,
+  buildGroupDotStyle,
+  indexGroups,
+  taskColor,
+  type BarColorInput,
+} from '@/domain/groups'
 import { addDays, formatISODate, parseISODate, svarDateToISO, todayISO } from '@/lib/dates'
-import type { DependencyRow, DependencyType, TaskRow } from '@/types/domain'
+import type { DependencyRow, DependencyType, GroupRow, TaskRow } from '@/types/domain'
 
 export type SvarLinkType = 'e2s' | 's2s' | 'e2e' | 's2e'
 
@@ -182,47 +189,25 @@ function sameTask(a: TaskRow, b: TaskRow): boolean {
   )
 }
 
-const HEX_COLOR = /^#[0-9a-fA-F]{6}$/
+/**
+ * CSS dinâmico das cores do gráfico.
+ *
+ * A cor da barra vem sempre do grupo da atividade: a parte concluída é
+ * desenhada na cor do grupo de forma sólida e a parte pendente na mesma cor
+ * de forma translúcida.
+ */
+export function buildColorStyle(tasks: TaskRow[], groups: GroupRow[]): string {
+  const index = indexGroups(groups)
 
-/** CSS dinâmico para aplicar a cor de identificação de cada tarefa na barra do SVAR. */
-export function buildColorStyle(tasks: TaskRow[]): string {
-  const byId = new Map(tasks.map((task) => [task.id, task]))
+  const bars: BarColorInput[] = tasks.map((task) => ({
+    nodeId: task.id,
+    color: taskColor(task, index),
+    isMilestone: task.is_milestone,
+  }))
 
-  // Cor efetiva: a propria cor da atividade ou, quando ausente, a do ancestral mais proximo.
-  const effectiveColor = (task: TaskRow): string | null => {
-    const visited = new Set<string>()
-    let current: TaskRow | undefined = task
-    while (current && !visited.has(current.id)) {
-      visited.add(current.id)
-      if (current.color && HEX_COLOR.test(current.color)) return current.color
-      current = current.parent_id ? byId.get(current.parent_id) : undefined
-    }
-    return null
-  }
-
-  const rules: string[] = []
+  const rules: string[] = [buildBarColorStyle(bars)]
   for (const task of tasks) {
-    const color = effectiveColor(task)
-    if (!color) continue
-    const bar = 'background-color:' + color + ';border-color:rgba(15,23,42,.25);'
-
-    // Barra no gráfico. O SVAR prefixa o id da atividade com ":" no DOM.
-    rules.push('.cg-gantt-host .wx-bar[data-task-id="' + task.id + '"]{' + bar + '}')
-    rules.push('.cg-gantt-host .wx-bar[data-task-id=":' + task.id + '"]{' + bar + '}')
-
-    // Marcador de cor na tabela, ao lado do nome da atividade.
-    const dot =
-      'content:"";display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:9999px;' +
-      'background-color:' +
-      color +
-      ';vertical-align:middle;flex-shrink:0;'
-    const cellSelector = [
-      '.cg-gantt-host .wx-cell[data-row-id="' + task.id + '"][data-col-id=":text"] .wx-text::before',
-      '.cg-gantt-host .wx-cell[data-row-id="' + task.id + '"][data-col-id="text"] .wx-text::before',
-      '.cg-gantt-host .wx-cell[data-row-id=":' + task.id + '"][data-col-id=":text"] .wx-text::before',
-      '.cg-gantt-host .wx-cell[data-row-id=":' + task.id + '"][data-col-id="text"] .wx-text::before',
-    ].join(',')
-    rules.push(cellSelector + '{' + dot + '}')
+    rules.push(buildGroupDotStyle(task.id, taskColor(task, index)))
   }
   return rules.join('')
 }
