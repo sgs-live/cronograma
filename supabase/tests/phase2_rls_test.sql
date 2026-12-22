@@ -204,7 +204,7 @@ begin
   end;
 
   select count(*) into v_cnt from gantt.project_editors where project_id = v_pa;
-  insert into _gantt_test_results values ('editor_cannot_read_editors_table', v_cnt = 0, 'rows=' || v_cnt);
+  insert into _gantt_test_results values ('editor_reads_only_own_grants', v_cnt = 1, 'rows=' || v_cnt);
 
   -- ========== OUTRO USUÁRIO (C) — somente leitura ==========
   perform set_config('request.jwt.claims', json_build_object('sub', v_c, 'role', 'authenticated')::text, true);
@@ -232,6 +232,9 @@ begin
   update gantt.projects set name = 'Hackeado' where id = v_pa;
   get diagnostics v_cnt = row_count;
   insert into _gantt_test_results values ('other_user_cannot_update_project', v_cnt = 0, 'rows=' || v_cnt);
+
+  select count(*) into v_cnt from gantt.project_editors where project_id = v_pa;
+  insert into _gantt_test_results values ('non_editor_cannot_read_editors_table', v_cnt = 0, 'rows=' || v_cnt);
 
   begin
     insert into gantt.projects (owner_id, name) values (v_a, 'Projeto forjado');

@@ -2,7 +2,7 @@
 
 SPA para criação, edição, visualização, compartilhamento e composição de cronogramas no formato Gantt.
 
-**Status:** Fase 2 (Autenticação e permissões) — login, perfis, RLS e autorização de editores por e-mail implementados no banco. Editor Gantt na próxima fase.
+**Status:** Fase 3 (Editor Gantt) — dashboard de cronogramas, editor/visualizador Gantt com SVAR, tarefas hierárquicas, marcos, dependências, compartilhamento e salvamento automático.
 
 - Produção: https://sgs-live.github.io/cronograma/
 - Repositório: https://github.com/sgs-live/cronograma
@@ -66,6 +66,16 @@ Localmente, use `.env.local` (não versionado). No GitHub Actions, as duas prime
 
 Matriz de permissões aplicada: todos os autenticados visualizam cronogramas e composições; escrita apenas para proprietário ou editor ativo; exclusão e gerenciamento de editores apenas pelo proprietário; editor de composição não recebe permissão sobre os cronogramas de origem.
 
+## Editor Gantt (Fase 3)
+
+- **Dashboard (`/#/`)**: seções “Meus cronogramas”, “Compartilhados comigo” (editor autorizado) e “Demais cronogramas disponíveis” (somente leitura), com criação, abertura e exclusão (proprietário).
+- **Editor/visualizador (`/#/projects/:id`)**: grade + linha do tempo, criação/edição/exclusão de atividades, subtarefas hierárquicas, marcos, progresso, cores, datas, dependências término-início (FS) com bloqueio de ciclos, expandir/recolher, zoom, destaque do dia atual e modo somente leitura para quem não tem permissão de edição.
+- **SVAR React Gantt (núcleo MIT)** isolado em `src/features/gantt/svar/` (`GanttAdapter.tsx` e `mapping.ts`); o restante do app não importa a biblioteca.
+- **Salvamento automático** (`src/features/schedules/useAutosave.ts`): debounce de 800 ms, agrupamento de alterações, indicador “pendentes / salvando / salvo / erro”, retentativa manual, reenvio automático ao voltar a conexão e aviso ao fechar a página com alterações pendentes.
+- **Compartilhamento** (`ShareDialog`): o proprietário concede/revoga edição por e-mail via RPCs; o editor vê apenas as próprias autorizações (política RLS adicional em `supabase/migrations/20261222000002_editors_select_own.sql`).
+- **Datas**: o banco armazena datas inclusivas (`YYYY-MM-DD`); a conversão para o SVAR (fim exclusivo, `inclusiveEnd`) fica centralizada em `src/features/gantt/svar/mapping.ts` e `src/lib/dates.ts`.
+- **Testes**: RLS/RPC com 64 casos (`supabase/tests/phase2_rls_test.sql`); lógica de domínio do Gantt (datas, movimentação, indentação, ciclos) validada com script temporário `tsx`.
+
 ## Estrutura
 
 ```
@@ -74,14 +84,17 @@ src/
 ├─ components/layout       AppShell, loader de tela cheia
 ├─ components/ui           componentes shadcn/ui
 ├─ features/auth           AuthProvider, guards e páginas de autenticação
-├─ features/dashboard      dashboard
-├─ lib                     env.ts, supabase.ts (cliente único, schema gantt), utils.ts
+├─ domain                  regras puras (dependências, hierarquia de tarefas)
+├─ features/dashboard      dashboard de cronogramas
+├─ features/gantt/svar     adaptador isolado do SVAR Gantt
+├─ features/schedules      editor/visualizador, autosave e diálogos
+├─ lib                     env.ts, supabase.ts, dates.ts, utils.ts
 ├─ router                  HashRouter e rotas
-├─ services                acesso a dados (profiles, ...)
+├─ services                acesso a dados (profiles, projects, tasks, dependencies, editors)
 └─ types                   domain.ts e database.types.ts
 ```
 
-O restante da arquitetura planejada (`domain/`, `features/schedules`, `features/compositions`, `features/permissions`, `features/gantt/svar`) será criado conforme as fases seguintes.
+As composições (`features/compositions`) e o acabamento (Fase 6) serão criados conforme as fases seguintes.
 
 ## Publicação
 

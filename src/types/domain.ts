@@ -1,4 +1,12 @@
-/** Tipos de domínio da aplicação (independentes do formato do banco). */
+import type { Database } from './database.types'
+
+/** Tipos de domínio da aplicação. */
+
+type GanttTables = Database['gantt']['Tables']
+
+export type ProjectRow = GanttTables['projects']['Row']
+export type TaskRow = GanttTables['tasks']['Row']
+export type DependencyRow = GanttTables['dependencies']['Row']
 
 export interface Profile {
   id: string
@@ -9,9 +17,23 @@ export interface Profile {
 
 export type ProjectRole = 'owner' | 'editor' | 'viewer'
 
+export interface ProjectWithOwner extends ProjectRow {
+  owner: Pick<Profile, 'id' | 'display_name' | 'email'> | null
+}
+
 export interface EditorEntry {
   editor_user_id: string
   display_name: string
   authorized_email: string
   created_at: string
 }
+
+export interface GrantEditorResult {
+  id: string
+  user_id: string
+  display_name: string
+  authorized_email: string
+  created_at: string
+}
+
+export type DependencyType = 'FS' | 'SS' | 'FF' | 'SF'

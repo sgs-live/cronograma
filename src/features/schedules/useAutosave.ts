@@ -1,0 +1,300 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { sortTasksParentsFirst } from '@/domain/tasks'
+import { deleteDependencies, upsertDependencies, type DependencyWrite } from '@/services/dependencies'
+import { deleteTasks, upsertTasks, type TaskWrite } from '@/services/tasks'
+import type { DependencyRow, TaskRow } from '@/types/domain'
+
+export type SaveStatus = 'saved' | 'pending' | 'saving' | 'error'
+
+const DEBOUNCE_MS = 800
+
+interface PendingState {
+  taskUpserts: Map<string, TaskRow>
+  taskDeletes: Set<string>
+  dependencyUpserts: Map<string, DependencyRow>
+  dependencyDeletes: Set<string>
+}
+
+function createEmptyPending(): PendingState {
+  return {
+    taskUpserts: new Map(),
+    taskDeletes: new Set(),
+    dependencyUpserts: new Map(),
+    dependencyDeletes: new Set(),
+  }
+}
+
+function isPendingEmpty(pending: PendingState): boolean {
+  return (
+    pending.taskUpserts.size === 0 &&
+    pending.taskDeletes.size === 0 &&
+    pending.dependencyUpserts.size === 0 &&
+    pending.dependencyDeletes.size === 0
+  )
+}
+
+function toTaskWrite(task: TaskRow): TaskWrite {
+  return {
+    id: task.id,
+    project_id: task.project_id,
+    parent_id: task.parent_id,
+    name: task.name,
+    description: task.description,
+    start_date: task.start_date,
+    end_date: task.end_date,
+    progress: task.progress,
+    color: task.color,
+    position: task.position,
+    is_milestone: task.is_milestone,
+  }
+}
+
+function toDependencyWrite(dep: DependencyRow): DependencyWrite {
+  return {
+    id: dep.id,
+    project_id: dep.project_id,
+    predecessor_id: dep.predecessor_id,
+    successor_id: dep.successor_id,
+    type: dep.type,
+    lag: dep.lag,
+  }
+}
+
+export function describeSaveError(err: unknown): string {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return 'Sem conexão com a internet. As alterações serão reenviadas quando a conexão voltar.'
+  }
+  const message =
+    typeof err === 'object' && err !== null && 'message' in err && typeof (err as { message: unknown }).message === 'string'
+      ? (err as { message: string }).message
+      : ''
+  if (message.includes('dependency_cycle')) return 'Dependência recusada pelo servidor: criaria um ciclo.'
+  if (message.toLowerCase().includes('row-level security')) {
+    return 'Você não tem permissão para alterar este cronograma.'
+  }
+  if (message.toLowerCase().includes('violates check constraint')) {
+    return 'Dados inválidos: verifique datas, nome e progresso da atividade.'
+  }
+  if (message.toLowerCase().includes('failed to fetch') || message.toLowerCase().includes('network')) {
+    return 'Falha de conexão. As alterações pendentes serão reenviadas.'
+  }
+  return 'Não foi possível salvar as alterações. Tente novamente.'
+}
+
+export interface ScheduleAutosave {
+  status: SaveStatus
+  error: string | null
+  markTaskUpsert: (task: TaskRow) => void
+  markTasksUpsert: (tasks: TaskRow[]) => void
+  markTaskDelete: (ids: string[]) => void
+  markDependencyUpsert: (dep: DependencyRow) => void
+  markDependencyDelete: (id: string) => void
+  flushNow: () => Promise<void>
+  retry: () => void
+}
+
+/**
+ * Fila de alterações com debounce para salvamento automático.
+ * - Agrupa alterações contínuas (arrastar/redimensionar) em um único salvamento.
+ * - Em caso de erro mantém as alterações pendentes e permite tentar novamente.
+ * - Reenvia automaticamente quando a conexão volta.
+ */
+export function useScheduleAutosave(): ScheduleAutosave {
+  const pendingRef = useRef<PendingState>(createEmptyPending())
+  const timerRef = useRef<number | null>(null)
+  const savingRef = useRef(false)
+  const flushRef = useRef<() => Promise<void>>(async () => {})
+  const [status, setStatus] = useState<SaveStatus>('saved')
+  const [error, setError] = useState<string | null>(null)
+
+  const scheduleFlush = useCallback((delay: number = DEBOUNCE_MS) => {
+    setStatus('pending')
+    setError(null)
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current)
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null
+      void flushRef.current()
+    }, delay)
+  }, [])
+
+  const flush = useCallback(async (): Promise<void> => {
+    if (savingRef.current) return
+    if (isPendingEmpty(pendingRef.current)) {
+      setStatus('saved')
+      return
+    }
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current)
+      timerRef.current = null
+    }
+
+    savingRef.current = true
+    setStatus('saving')
+    setError(null)
+
+    const snapshot: PendingState = {
+      taskUpserts: new Map(pendingRef.current.taskUpserts),
+      taskDeletes: new Set(pendingRef.current.taskDeletes),
+      dependencyUpserts: new Map(pendingRef.current.dependencyUpserts),
+      dependencyDeletes: new Set(pendingRef.current.dependencyDeletes),
+    }
+    pendingRef.current = createEmptyPending()
+
+    try {
+      const taskDeleteIds = [...snapshot.taskDeletes]
+      const deletedTaskSet = new Set(taskDeleteIds)
+      await deleteTasks(taskDeleteIds)
+
+      const tasksToUpsert = [...snapshot.taskUpserts.values()].filter((task) => !deletedTaskSet.has(task.id))
+      await upsertTasks(sortTasksParentsFirst(tasksToUpsert).map(toTaskWrite))
+
+      await deleteDependencies([...snapshot.dependencyDeletes])
+
+      const dependenciesToUpsert = [...snapshot.dependencyUpserts.values()].filter(
+        (dep) => !deletedTaskSet.has(dep.predecessor_id) && !deletedTaskSet.has(dep.successor_id),
+      )
+      await upsertDependencies(dependenciesToUpsert.map(toDependencyWrite))
+
+      savingRef.current = false
+      if (!isPendingEmpty(pendingRef.current)) {
+        scheduleFlush(250)
+      } else {
+        setStatus('saved')
+      }
+    } catch (err) {
+      savingRef.current = false
+      // Devolve o snapshot para a fila (operações idempotentes), sem sobrescrever alterações mais recentes.
+      const pending = pendingRef.current
+      snapshot.taskDeletes.forEach((id) => {
+        pending.taskUpserts.delete(id)
+        pending.taskDeletes.add(id)
+      })
+      snapshot.taskUpserts.forEach((task, id) => {
+        if (!pending.taskDeletes.has(id) && !pending.taskUpserts.has(id)) pending.taskUpserts.set(id, task)
+      })
+      snapshot.dependencyDeletes.forEach((id) => {
+        pending.dependencyUpserts.delete(id)
+        pending.dependencyDeletes.add(id)
+      })
+      snapshot.dependencyUpserts.forEach((dep, id) => {
+        if (!pending.dependencyDeletes.has(id) && !pending.dependencyUpserts.has(id)) pending.dependencyUpserts.set(id, dep)
+      })
+      setStatus('error')
+      setError(describeSaveError(err))
+    }
+  }, [scheduleFlush])
+
+  useEffect(() => {
+    flushRef.current = flush
+  }, [flush])
+
+  // Aviso ao fechar/recarregar a página com alterações não salvas.
+  useEffect(() => {
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!isPendingEmpty(pendingRef.current) || savingRef.current) {
+        event.preventDefault()
+        event.returnValue = ''
+      }
+    }
+    window.addEventListener('beforeunload', handleBeforeUnload)
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
+  }, [])
+
+  // Reenvio automático quando a conexão é restabelecida.
+  useEffect(() => {
+    const handleOnline = () => {
+      if (!isPendingEmpty(pendingRef.current)) {
+        void flushRef.current()
+      }
+    }
+    window.addEventListener('online', handleOnline)
+    return () => window.removeEventListener('online', handleOnline)
+  }, [])
+
+  // Ao desmontar (troca de rota), tenta concluir o que estiver pendente.
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current)
+      if (!isPendingEmpty(pendingRef.current)) void flushRef.current()
+    }
+  }, [])
+
+  const markTaskUpsert = useCallback(
+    (task: TaskRow) => {
+      const pending = pendingRef.current
+      pending.taskDeletes.delete(task.id)
+      pending.taskUpserts.set(task.id, task)
+      scheduleFlush()
+    },
+    [scheduleFlush],
+  )
+
+  const markTasksUpsert = useCallback(
+    (tasks: TaskRow[]) => {
+      if (tasks.length === 0) return
+      const pending = pendingRef.current
+      for (const task of tasks) {
+        pending.taskDeletes.delete(task.id)
+        pending.taskUpserts.set(task.id, task)
+      }
+      scheduleFlush()
+    },
+    [scheduleFlush],
+  )
+
+  const markTaskDelete = useCallback(
+    (ids: string[]) => {
+      if (ids.length === 0) return
+      const pending = pendingRef.current
+      for (const id of ids) {
+        pending.taskUpserts.delete(id)
+        pending.taskDeletes.add(id)
+      }
+      pending.dependencyUpserts.forEach((dep, depId) => {
+        if (ids.includes(dep.predecessor_id) || ids.includes(dep.successor_id)) {
+          pending.dependencyUpserts.delete(depId)
+        }
+      })
+      scheduleFlush()
+    },
+    [scheduleFlush],
+  )
+
+  const markDependencyUpsert = useCallback(
+    (dep: DependencyRow) => {
+      const pending = pendingRef.current
+      pending.dependencyDeletes.delete(dep.id)
+      pending.dependencyUpserts.set(dep.id, dep)
+      scheduleFlush()
+    },
+    [scheduleFlush],
+  )
+
+  const markDependencyDelete = useCallback(
+    (id: string) => {
+      const pending = pendingRef.current
+      pending.dependencyUpserts.delete(id)
+      pending.dependencyDeletes.add(id)
+      scheduleFlush()
+    },
+    [scheduleFlush],
+  )
+
+  const flushNow = useCallback(() => flushRef.current(), [])
+  const retry = useCallback(() => {
+    setError(null)
+    void flushRef.current()
+  }, [])
+
+  return {
+    status,
+    error,
+    markTaskUpsert,
+    markTasksUpsert,
+    markTaskDelete,
+    markDependencyUpsert,
+    markDependencyDelete,
+    flushNow,
+    retry,
+  }
+}

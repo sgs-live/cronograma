@@ -1,0 +1,741 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import {
+  ArrowLeft,
+  Check,
+  CircleAlert,
+  Clock,
+  Info,
+  ListPlus,
+  LoaderCircle,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Share2,
+  Trash2,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { useAuth } from '@/features/auth/auth-context'
+import { FullScreenLoader } from '@/components/layout/FullScreenLoader'
+import { GanttAdapter, type IndentTaskPayload, type MoveTaskPayload } from '@/features/gantt/svar/GanttAdapter'
+import { applySvarTaskPatch } from '@/features/gantt/svar/mapping'
+import { hasDependency, wouldCreateDependencyCycle } from '@/domain/dependencies'
+import {
+  applyIndentTask,
+  applyMoveTask,
+  collectSubtreeIds,
+  hasChildren as taskHasChildren,
+  nextPosition,
+} from '@/domain/tasks'
+import { todayISO } from '@/lib/dates'
+import { listDependencies } from '@/services/dependencies'
+import { getProject, fetchProjectRole, updateProject } from '@/services/projects'
+import { listTasks } from '@/services/tasks'
+import type { DependencyRow, ProjectRole, ProjectWithOwner, TaskRow } from '@/types/domain'
+import { ProjectFormDialog } from './components/ProjectFormDialog'
+import { ShareDialog } from './components/ShareDialog'
+import { TaskDialog, type TaskDraft } from './components/TaskDialog'
+import { useScheduleAutosave, type SaveStatus } from './useAutosave'
+
+interface IApiLike {
+  exec: (action: string, params?: Record<string, unknown>) => Promise<unknown>
+}
+
+type TaskDialogState =
+  | { mode: 'create'; parentId: string | null }
+  | { mode: 'edit'; taskId: string }
+  | { mode: 'view'; taskId: string }
+
+const ROLE_LABEL: Record<ProjectRole, string> = {
+  owner: 'Proprietário',
+  editor: 'Editor autorizado',
+  viewer: 'Somente leitura',
+}
+
+function SaveIndicator({ status }: { status: SaveStatus }) {
+  if (status === 'saving') {
+    return (
+      <span className="inline-flex items-center gap-1 text-muted-foreground" role="status">
+        <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+        Salvando...
+      </span>
+    )
+  }
+  if (status === 'pending') {
+    return (
+      <span className="inline-flex items-center gap-1 text-amber-600" role="status">
+        <Clock className="size-3.5" aria-hidden="true" />
+        Alterações pendentes
+      </span>
+    )
+  }
+  if (status === 'error') {
+    return (
+      <span className="inline-flex items-center gap-1 text-destructive" role="status">
+        <CircleAlert className="size-3.5" aria-hidden="true" />
+        Erro ao salvar
+      </span>
+    )
+  }
+  return (
+    <span className="inline-flex items-center gap-1 text-emerald-600" role="status">
+      <Check className="size-3.5" aria-hidden="true" />
+      Alterações salvas
+    </span>
+  )
+}
+
+export function SchedulePage() {
+  const { projectId = '' } = useParams<{ projectId: string }>()
+  const { user } = useAuth()
+  const userId = user?.id ?? ''
+
+  const [project, setProject] = useState<ProjectWithOwner | null>(null)
+  const [role, setRole] = useState<ProjectRole | null>(null)
+  const [tasks, setTasks] = useState<TaskRow[]>([])
+  const [dependencies, setDependencies] = useState<DependencyRow[]>([])
+  const [isLoading, setIsLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [notFound, setNotFound] = useState(false)
+
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(new Set())
+  const [ganttKey, setGanttKey] = useState(0)
+  const [api, setApi] = useState<IApiLike | null>(null)
+
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [taskDialog, setTaskDialog] = useState<TaskDialogState | null>(null)
+  const [projectDialogOpen, setProjectDialogOpen] = useState(false)
+  const [shareOpen, setShareOpen] = useState(false)
+  const [deleteConfirm, setDeleteConfirm] = useState<string[] | null>(null)
+
+  const tasksRef = useRef<TaskRow[]>([])
+  const depsRef = useRef<DependencyRow[]>([])
+  const autosave = useScheduleAutosave()
+
+  // Carrega cronograma, permissão, tarefas e dependências.
+  useEffect(() => {
+    if (!projectId || !userId) return
+    let cancelled = false
+
+    const load = async () => {
+      try {
+        const loadedProject = await getProject(projectId)
+        if (cancelled) return
+        if (!loadedProject) {
+          setNotFound(true)
+          setIsLoading(false)
+          return
+        }
+        const [loadedRole, loadedTasks, loadedDependencies] = await Promise.all([
+          fetchProjectRole(projectId, userId, loadedProject.owner_id),
+          listTasks(projectId),
+          listDependencies(projectId),
+        ])
+        if (cancelled) return
+        tasksRef.current = loadedTasks
+        depsRef.current = loadedDependencies
+        setProject(loadedProject)
+        setRole(loadedRole)
+        setTasks(loadedTasks)
+        setDependencies(loadedDependencies)
+        setIsLoading(false)
+      } catch (err) {
+        if (cancelled) return
+        setLoadError(err instanceof Error ? err.message : 'Não foi possível carregar o cronograma.')
+        setIsLoading(false)
+      }
+    }
+
+    void load()
+    return () => {
+      cancelled = true
+    }
+  }, [projectId, userId])
+
+  const canEdit = role === 'owner' || role === 'editor'
+
+  const selectedTaskIds = useMemo(() => {
+    const existing = new Set(tasks.map((task) => task.id))
+    return selectedIds.filter((id) => existing.has(id))
+  }, [selectedIds, tasks])
+
+  const singleSelectedId = selectedTaskIds.length === 1 ? selectedTaskIds[0] : null
+  const singleSelectedTask = singleSelectedId ? tasks.find((task) => task.id === singleSelectedId) ?? null : null
+
+  const replaceTasks = useCallback((next: TaskRow[]) => {
+    tasksRef.current = next
+    setTasks(next)
+  }, [])
+
+  const replaceDependencies = useCallback((next: DependencyRow[]) => {
+    depsRef.current = next
+    setDependencies(next)
+  }, [])
+
+  // ----- Callbacks do adaptador SVAR -----
+  const handleSelectionChange = useCallback((ids: string[]) => {
+    setSelectedIds(ids)
+  }, [])
+
+  const handleOpenChange = useCallback((id: string, open: boolean) => {
+    setCollapsedIds((prev) => {
+      const next = new Set(prev)
+      if (open) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }, [])
+
+  const handleInvalidAction = useCallback((message: string) => {
+    setActionError(message)
+  }, [])
+
+  const validateNewLink = useCallback((source: string, target: string): string | null => {
+    if (source === target) {
+      return 'Não é possível criar uma dependência de uma atividade com ela mesma.'
+    }
+    const deps = depsRef.current
+    if (hasDependency(deps, source, target)) {
+      return 'Essa dependência já existe.'
+    }
+    if (wouldCreateDependencyCycle(deps, source, target)) {
+      return 'Dependência não permitida: criaria um ciclo entre as atividades.'
+    }
+    return null
+  }, [])
+
+  const handleTaskInlineUpdate = useCallback(
+    (taskId: string, patch: Record<string, unknown>) => {
+      const current = tasksRef.current
+      const existing = current.find((task) => task.id === taskId)
+      if (!existing) return
+      const children = current.some((task) => task.parent_id === taskId)
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const updated = applySvarTaskPatch(existing, patch as any, children)
+      if (!updated) return
+      replaceTasks(current.map((task) => (task.id === taskId ? updated : task)))
+      autosave.markTaskUpsert(updated)
+    },
+    [autosave, replaceTasks],
+  )
+
+  const handleLinkAdd = useCallback(
+    (source: string, target: string) => {
+      if (!projectId) return
+      const current = depsRef.current
+      const validation = validateNewLink(source, target)
+      if (validation) {
+        setActionError(validation)
+        return
+      }
+      const dep: DependencyRow = {
+        id: crypto.randomUUID(),
+        project_id: projectId,
+        predecessor_id: source,
+        successor_id: target,
+        type: 'FS',
+        lag: 0,
+        created_at: new Date().toISOString(),
+      }
+      replaceDependencies([...current, dep])
+      autosave.markDependencyUpsert(dep)
+    },
+    [autosave, projectId, replaceDependencies, validateNewLink],
+  )
+
+  const handleLinkDelete = useCallback(
+    (linkId: string) => {
+      const current = depsRef.current
+      if (!current.some((dep) => dep.id === linkId)) return
+      replaceDependencies(current.filter((dep) => dep.id !== linkId))
+      autosave.markDependencyDelete(linkId)
+    },
+    [autosave, replaceDependencies],
+  )
+
+  const rejectAndResync = useCallback((message: string) => {
+    setActionError(message)
+    // Força a remontagem do Gantt para voltar ao estado persistido no domínio.
+    setGanttKey((value) => value + 1)
+  }, [])
+
+  const handleMoveTask = useCallback(
+    (payload: MoveTaskPayload) => {
+      const current = tasksRef.current
+      const moving = current.find((task) => task.id === payload.id)
+      if (!moving) return
+      if (payload.mode === 'child' && payload.target) {
+        const target = current.find((task) => task.id === payload.target)
+        if (target && target.is_milestone) {
+          rejectAndResync('Marcos não podem receber subtarefas.')
+          return
+        }
+      }
+      const result = applyMoveTask(current, payload)
+      if (!result.ok) {
+        rejectAndResync(result.message)
+        return
+      }
+      if (result.changed.length === 0) return
+      replaceTasks(result.tasks)
+      autosave.markTasksUpsert(result.changed)
+    },
+    [autosave, rejectAndResync, replaceTasks],
+  )
+
+  const handleIndentTask = useCallback(
+    (payload: IndentTaskPayload) => {
+      const result = applyIndentTask(tasksRef.current, payload)
+      if (!result.ok) {
+        rejectAndResync(result.message)
+        return
+      }
+      if (result.changed.length === 0) return
+      replaceTasks(result.tasks)
+      autosave.markTasksUpsert(result.changed)
+    },
+    [autosave, rejectAndResync, replaceTasks],
+  )
+
+  // ----- Toolbar -----
+  function openCreateTask(parentId: string | null) {
+    setActionError(null)
+    if (parentId) {
+      const parent = tasksRef.current.find((task) => task.id === parentId)
+      if (!parent) return
+      if (parent.is_milestone) {
+        setActionError('Marcos não podem receber subtarefas.')
+        return
+      }
+    }
+    setTaskDialog({ mode: 'create', parentId })
+  }
+
+  function zoom(direction: number) {
+    void api?.exec('zoom-scale', { dir: direction })
+  }
+
+  function handleTaskSubmit(draft: TaskDraft) {
+    if (!taskDialog || !projectId) return
+    const current = tasksRef.current
+
+    if (taskDialog.mode === 'create') {
+      const parentId = taskDialog.parentId
+      if (parentId) {
+        const parent = current.find((task) => task.id === parentId)
+        if (!parent) return
+        if (parent.is_milestone) {
+          setActionError('Marcos não podem receber subtarefas.')
+          return
+        }
+      }
+      const newTask: TaskRow = {
+        id: crypto.randomUUID(),
+        project_id: projectId,
+        parent_id: parentId,
+        name: draft.name,
+        description: draft.description,
+        start_date: draft.start_date,
+        end_date: draft.is_milestone ? draft.start_date : draft.end_date,
+        progress: draft.is_milestone ? 0 : draft.progress,
+        color: draft.color,
+        position: nextPosition(current, parentId),
+        is_milestone: draft.is_milestone,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      }
+      replaceTasks([...current, newTask])
+      autosave.markTaskUpsert(newTask)
+      if (parentId) {
+        setCollapsedIds((prev) => {
+          if (!prev.has(parentId)) return prev
+          const next = new Set(prev)
+          next.delete(parentId)
+          return next
+        })
+      }
+      setTaskDialog(null)
+      return
+    }
+
+    if (taskDialog.mode === 'edit') {
+      const existing = current.find((task) => task.id === taskDialog.taskId)
+      if (!existing) return
+      const hasKids = taskHasChildren(current, existing.id)
+      const merged: TaskRow = {
+        ...existing,
+        name: draft.name,
+        description: draft.description,
+        progress: hasKids ? draft.progress : draft.is_milestone ? 0 : draft.progress,
+        color: draft.color,
+        is_milestone: hasKids ? false : draft.is_milestone,
+        start_date: hasKids ? existing.start_date : draft.start_date,
+        end_date: hasKids ? existing.end_date : draft.is_milestone ? draft.start_date : draft.end_date,
+      }
+      replaceTasks(current.map((task) => (task.id === existing.id ? merged : task)))
+      autosave.markTaskUpsert(merged)
+      setTaskDialog(null)
+    }
+  }
+
+  function confirmDeleteTasks() {
+    if (!deleteConfirm) return
+    const ids = deleteConfirm
+    const currentTasks = tasksRef.current
+    const currentDeps = depsRef.current
+    const removedTaskIds = collectSubtreeIds(currentTasks, ids)
+    const nextTasks = currentTasks.filter((task) => !removedTaskIds.has(task.id))
+    const nextDeps = currentDeps.filter(
+      (dep) => !removedTaskIds.has(dep.predecessor_id) && !removedTaskIds.has(dep.successor_id),
+    )
+    replaceTasks(nextTasks)
+    replaceDependencies(nextDeps)
+    autosave.markTaskDelete([...removedTaskIds])
+    setDeleteConfirm(null)
+    setSelectedIds([])
+    setTaskDialog(null)
+  }
+
+  // ----- Render -----
+  if (isLoading) {
+    return <FullScreenLoader label="Carregando cronograma..." />
+  }
+
+  if (notFound) {
+    return (
+      <div className="mx-auto max-w-lg space-y-4 py-12 text-center">
+        <h1 className="font-heading text-xl font-semibold">Cronograma não encontrado</h1>
+        <p className="text-sm text-muted-foreground">O cronograma pode ter sido excluído ou o endereço está incorreto.</p>
+        <Button render={<Link to="/" />} variant="outline">
+          <ArrowLeft aria-hidden="true" />
+          Voltar para o dashboard
+        </Button>
+      </div>
+    )
+  }
+
+  if (loadError || !project || !role) {
+    return (
+      <div className="mx-auto max-w-lg space-y-4 py-12 text-center">
+        <h1 className="font-heading text-xl font-semibold">Não foi possível abrir o cronograma</h1>
+        <p className="text-sm text-muted-foreground">{loadError ?? 'Erro inesperado ao carregar os dados.'}</p>
+        <Button render={<Link to="/" />} variant="outline">
+          <ArrowLeft aria-hidden="true" />
+          Voltar para o dashboard
+        </Button>
+      </div>
+    )
+  }
+
+  let taskDialogNode: ReactNode = null
+  if (taskDialog) {
+    if (taskDialog.mode === 'create') {
+      const parent = taskDialog.parentId ? tasks.find((task) => task.id === taskDialog.parentId) ?? null : null
+      const baseDate = parent?.start_date ?? todayISO()
+      taskDialogNode = (
+        <TaskDialog
+          mode="create"
+          parentName={parent?.name ?? null}
+          initial={{
+            name: '',
+            description: '',
+            start_date: baseDate,
+            end_date: baseDate,
+            progress: 0,
+            color: null,
+            is_milestone: false,
+          }}
+          onSubmit={handleTaskSubmit}
+          onClose={() => setTaskDialog(null)}
+        />
+      )
+    } else {
+      const task = tasks.find((item) => item.id === taskDialog.taskId)
+      if (task) {
+        const start = task.start_date ?? todayISO()
+        const end = task.end_date ?? start
+        taskDialogNode = (
+          <TaskDialog
+            mode={taskDialog.mode}
+            taskHasChildren={taskHasChildren(tasks, task.id)}
+            initial={{
+              name: task.name,
+              description: task.description,
+              start_date: start,
+              end_date: end,
+              progress: task.progress,
+              color: task.color,
+              is_milestone: task.is_milestone,
+            }}
+            onSubmit={taskDialog.mode === 'edit' ? handleTaskSubmit : undefined}
+            onClose={() => setTaskDialog(null)}
+          />
+        )
+      }
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div className="min-w-0 space-y-2">
+          <Link
+            to="/"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+          >
+            <ArrowLeft className="size-3.5" aria-hidden="true" />
+            Cronogramas
+          </Link>
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="font-heading text-xl font-semibold tracking-tight break-words sm:text-2xl">{project.name}</h1>
+              <Badge variant={role === 'owner' ? 'default' : role === 'editor' ? 'secondary' : 'outline'}>{ROLE_LABEL[role]}</Badge>
+            </div>
+            {project.description ? (
+              <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">{project.description}</p>
+            ) : null}
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+              <span>Proprietário: {project.owner?.display_name ?? '—'}</span>
+              <span aria-hidden="true">·</span>
+              <SaveIndicator status={autosave.status} />
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {canEdit ? (
+            <Button variant="outline" size="sm" onClick={() => setProjectDialogOpen(true)}>
+              <Pencil aria-hidden="true" />
+              Editar dados
+            </Button>
+          ) : null}
+          {role === 'owner' ? (
+            <Button variant="outline" size="sm" onClick={() => setShareOpen(true)}>
+              <Share2 aria-hidden="true" />
+              Compartilhar
+            </Button>
+          ) : null}
+        </div>
+      </div>
+
+      {!canEdit ? (
+        <Alert>
+          <Info aria-hidden="true" />
+          <AlertTitle>Modo somente leitura</AlertTitle>
+          <AlertDescription>
+            Você pode navegar, alterar a escala, expandir atividades e consultar detalhes. A edição é restrita ao
+            proprietário e aos editores autorizados.
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {actionError ? (
+        <Alert variant="destructive">
+          <CircleAlert aria-hidden="true" />
+          <AlertTitle>Ação não permitida</AlertTitle>
+          <AlertDescription className="flex items-start justify-between gap-3">
+            <span>{actionError}</span>
+            <button
+              type="button"
+              onClick={() => setActionError(null)}
+              className="shrink-0 text-xs font-medium underline underline-offset-4"
+            >
+              Fechar
+            </button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {autosave.status === 'error' ? (
+        <Alert variant="destructive">
+          <CircleAlert aria-hidden="true" />
+          <AlertTitle>Não foi possível salvar</AlertTitle>
+          <AlertDescription className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <span>{autosave.error ?? 'Erro ao salvar as alterações.'}</span>
+            <Button type="button" variant="outline" size="sm" onClick={autosave.retry}>
+              <RefreshCw aria-hidden="true" />
+              Tentar novamente
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      <Card className="gap-0 overflow-hidden bg-background py-0">
+        <div className="flex flex-col gap-2 border-b p-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {canEdit ? (
+              <>
+                <Button size="sm" onClick={() => openCreateTask(null)}>
+                  <Plus aria-hidden="true" />
+                  Nova atividade
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!singleSelectedTask || singleSelectedTask.is_milestone}
+                  title={
+                    !singleSelectedTask
+                      ? 'Selecione uma atividade'
+                      : singleSelectedTask.is_milestone
+                        ? 'Marcos não podem receber subtarefas'
+                        : 'Adicionar subtarefa à atividade selecionada'
+                  }
+                  onClick={() => singleSelectedTask && openCreateTask(singleSelectedTask.id)}
+                >
+                  <ListPlus aria-hidden="true" />
+                  Subtarefa
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!singleSelectedTask}
+                  onClick={() => singleSelectedTask && setTaskDialog({ mode: 'edit', taskId: singleSelectedTask.id })}
+                >
+                  <Pencil aria-hidden="true" />
+                  Editar
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={selectedTaskIds.length === 0}
+                  className="text-destructive hover:text-destructive"
+                  onClick={() => setDeleteConfirm(selectedTaskIds)}
+                >
+                  <Trash2 aria-hidden="true" />
+                  Excluir
+                </Button>
+              </>
+            ) : (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!singleSelectedTask}
+                onClick={() => singleSelectedTask && setTaskDialog({ mode: 'view', taskId: singleSelectedTask.id })}
+              >
+                <Info aria-hidden="true" />
+                Detalhes
+              </Button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <span className="mr-1 hidden text-xs text-muted-foreground sm:inline">Escala</span>
+            <Button
+              size="icon-sm"
+              variant="outline"
+              title="Diminuir zoom (escala mais ampla)"
+              aria-label="Diminuir zoom"
+              onClick={() => zoom(-1)}
+            >
+              <ZoomOut aria-hidden="true" />
+            </Button>
+            <Button
+              size="icon-sm"
+              variant="outline"
+              title="Aumentar zoom (escala mais detalhada)"
+              aria-label="Aumentar zoom"
+              onClick={() => zoom(1)}
+            >
+              <ZoomIn aria-hidden="true" />
+            </Button>
+          </div>
+        </div>
+
+        <div className="h-[68vh] min-h-[480px] w-full">
+          <GanttAdapter
+            key={project.id + '-' + ganttKey}
+            tasks={tasks}
+            dependencies={dependencies}
+            readonly={!canEdit}
+            collapsedIds={collapsedIds}
+            selectedIds={selectedTaskIds}
+            highlightToday
+            onApiReady={(nextApi) => setApi(nextApi)}
+            onSelectionChange={handleSelectionChange}
+            onOpenChange={handleOpenChange}
+            onTaskInlineUpdate={handleTaskInlineUpdate}
+            onLinkAdd={handleLinkAdd}
+            onLinkDelete={handleLinkDelete}
+            onMoveTask={handleMoveTask}
+            onIndentTask={handleIndentTask}
+            onInvalidAction={handleInvalidAction}
+            validateNewLink={validateNewLink}
+          />
+        </div>
+      </Card>
+
+      <p className="text-xs leading-relaxed text-muted-foreground">
+        Dicas: edite o nome diretamente na grade; arraste as barras para mudar datas e redimensione pelas extremidades.
+        {canEdit
+          ? ' Para criar uma dependência término-início, arraste a alça de uma atividade até outra atividade. Selecione um vínculo para excluí-lo. Expanda ou recolha subtarefas pela seta na grade.'
+          : ' Expanda ou recolha subtarefas pela seta na grade e use os botões de escala para ajustar a visualização.'}
+      </p>
+
+      {taskDialogNode}
+
+      {projectDialogOpen ? (
+        <ProjectFormDialog
+          title="Editar dados do cronograma"
+          description="Altere o nome e a descrição exibidos para todos os usuários."
+          submitLabel="Salvar alterações"
+          initial={{ name: project.name, description: project.description }}
+          onSubmit={async (values) => {
+            try {
+              const updated = await updateProject(project.id, { name: values.name, description: values.description })
+              setProject((prev) => (prev ? { ...prev, ...updated } : prev))
+              return null
+            } catch (err) {
+              return err instanceof Error ? err.message : 'Não foi possível salvar os dados do cronograma.'
+            }
+          }}
+          onClose={() => setProjectDialogOpen(false)}
+        />
+      ) : null}
+
+      {shareOpen ? <ShareDialog project={project} onClose={() => setShareOpen(false)} /> : null}
+
+      {deleteConfirm ? (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setDeleteConfirm(null)
+          }}
+        >
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>
+                {deleteConfirm.length > 1 ? 'Excluir ' + deleteConfirm.length + ' atividades?' : 'Excluir atividade?'}
+              </DialogTitle>
+              <DialogDescription>
+                As subtarefas e dependências relacionadas também serão excluídas. Esta ação não pode ser desfeita.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setDeleteConfirm(null)}>
+                Cancelar
+              </Button>
+              <Button type="button" variant="destructive" onClick={confirmDeleteTasks}>
+                <Trash2 aria-hidden="true" />
+                Excluir
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      ) : null}
+    </div>
+  )
+}
