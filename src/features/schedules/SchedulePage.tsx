@@ -37,6 +37,7 @@ import {
   applyIndentTask,
   applyMoveTask,
   collectSubtreeIds,
+  computeEffectiveRanges,
   hasChildren as taskHasChildren,
   nextPosition,
 } from '@/domain/tasks'
@@ -167,6 +168,9 @@ export function SchedulePage() {
   }, [projectId, userId])
 
   const canEdit = role === 'owner' || role === 'editor'
+
+  // Período efetivo exibido na grade: união do prazo próprio com o dos filhos.
+  const effectiveRanges = useMemo(() => computeEffectiveRanges(tasks), [tasks])
 
   const selectedTaskIds = useMemo(() => {
     const existing = new Set(tasks.map((task) => task.id))
@@ -466,12 +470,14 @@ export function SchedulePage() {
     } else {
       const task = tasks.find((item) => item.id === taskDialog.taskId)
       if (task) {
-        const start = task.start_date ?? todayISO()
-        const end = task.end_date ?? start
+        const hasKids = taskHasChildren(tasks, task.id)
+        const range = effectiveRanges.get(task.id)
+        const start = (hasKids ? range?.start : task.start_date) ?? todayISO()
+        const end = (hasKids ? range?.end : task.end_date) ?? start
         taskDialogNode = (
           <TaskDialog
             mode={taskDialog.mode}
-            taskHasChildren={taskHasChildren(tasks, task.id)}
+            taskHasChildren={hasKids}
             initial={{
               name: task.name,
               description: task.description,

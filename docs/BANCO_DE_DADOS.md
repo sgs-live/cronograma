@@ -60,7 +60,7 @@ gantt.compositions 1───N gantt.composition_editors N───1 gantt.profi
 - Restrições: `tasks_project_id_id_key UNIQUE(project_id, id)`, `tasks_parent_not_self_check`, `tasks_dates_check`, `tasks_milestone_check`.
 - Índices: `tasks_project_parent_position_idx (project_id, parent_id, position)`, `tasks_parent_id_idx (parent_id)`.
 - Gatilho `tasks_prevent_parent_cycle` (BEFORE INSERT/UPDATE de parent_id/project_id): percorre a cadeia de pais e rejeita `task_parent_cycle`; limite de profundidade 1000 (`task_hierarchy_too_deep`).
-- No mapeamento para o SVAR, tarefas com filhos são exibidas como `summary` (datas derivadas dos filhos).
+- No mapeamento para o SVAR, tarefas com filhos são exibidas como `summary` (período próprio da atividade unido ao dos descendentes, via `computeEffectiveRanges`).
 
 ### `gantt.dependencies`
 | Coluna | Tipo | Notas |

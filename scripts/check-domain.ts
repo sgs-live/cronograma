@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { applySvarTaskPatch, buildColorStyle, buildSvarLinks, buildSvarTasks } from '../src/features/gantt/svar/mapping'
 import { buildCompositionDataset, groupNodeId, taskNodeId } from '../src/features/gantt/svar/compositionMapping'
-import { applyIndentTask, applyMoveTask, collectSubtreeIds, nextPosition, sortTasksParentsFirst } from '../src/domain/tasks'
+import { applyIndentTask, applyMoveTask, collectSubtreeIds, computeEffectiveRanges, nextPosition, sortTasksParentsFirst } from '../src/domain/tasks'
 import { hasDependency, wouldCreateDependencyCycle } from '../src/domain/dependencies'
 import { addDays, addDaysISO, formatISODate, parseISODate, svarDateToISO, todayISO } from '../src/lib/dates'
 import type { DependencyRow, TaskRow } from '../src/types/domain'
@@ -57,7 +57,9 @@ check('mapeamento: resumo, tarefas, marcos, datas e cores', () => {
   const sp1 = svar.find((t) => t.id === 'p1')!
   assert.equal(sp1.type, 'summary')
   assert.equal(sp1.open, false)
-  assert.equal(formatISODate(sp1.start as Date), '2026-01-05')
+  // O resumo preserva o período próprio (2026-01-01..2026-01-02) e o expande
+  // para abranger as subtarefas (início 2026-01-05, fim 2026-01-20).
+  assert.equal(formatISODate(sp1.start as Date), '2026-01-01')
   assert.equal(formatISODate(sp1.end as Date), '2026-01-21')
   const st1 = svar.find((t) => t.id === 't1')!
   assert.equal(st1.type, 'task')
@@ -129,6 +131,32 @@ check('indentação: indentar e desindentar mantendo posições', () => {
     const roots = r.tasks.filter((t) => t.parent_id === null).sort((a, b) => a.position - b.position).map((t) => t.id)
     assert.deepEqual(roots, ['p1', 't1', 'r1'])
   }
+})
+
+check('rollup: resumo preserva o período próprio e expande para os filhos', () => {
+  const parent = baseTask({ id: 'rp', name: 'Atividade', start_date: '2026-10-26', end_date: '2027-01-15' })
+  const child = baseTask({ id: 'rc', parent_id: 'rp', name: 'Subtarefa', start_date: '2026-10-26', end_date: '2026-10-30' })
+  const rollupTasks = [parent, child]
+
+  const ranges = computeEffectiveRanges(rollupTasks)
+  assert.deepEqual(ranges.get('rp'), { start: '2026-10-26', end: '2027-01-15' })
+  assert.deepEqual(ranges.get('rc'), { start: '2026-10-26', end: '2026-10-30' })
+
+  // O resumo mantém o prazo do pai e não encurta para o da subtarefa.
+  const svar = buildSvarTasks(rollupTasks, new Set())
+  const svarParent = svar.find((t) => t.id === 'rp')!
+  assert.equal(svarParent.type, 'summary')
+  assert.equal(formatISODate(svarParent.start as Date), '2026-10-26')
+  assert.equal(formatISODate(svarParent.end as Date), '2027-01-16')
+
+  // Quando a subtarefa ultrapassa o prazo do pai, o resumo se expande.
+  const wider = [parent, baseTask({ id: 'rc', parent_id: 'rp', name: 'Subtarefa', start_date: '2026-10-26', end_date: '2027-03-01' })]
+  const widerRanges = computeEffectiveRanges(wider)
+  assert.deepEqual(widerRanges.get('rp'), { start: '2026-10-26', end: '2027-03-01' })
+
+  // Ao remover a subtarefa, o resumo volta ao período originalmente informado.
+  const alone = computeEffectiveRanges([parent])
+  assert.deepEqual(alone.get('rp'), { start: '2026-10-26', end: '2027-01-15' })
 })
 
 check('hierarquia: subárvore, próxima posição e ordenação pais-primeiro', () => {

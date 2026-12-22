@@ -1,5 +1,61 @@
 import type { TaskRow } from '@/types/domain'
 
+export interface TaskRange {
+  start: string | null
+  end: string | null
+}
+
+/**
+ * Período efetivo de cada tarefa: união do período próprio da tarefa com o
+ * período dos descendentes (transitivamente).
+ *
+ * Uma atividade com subtarefas é exibida como resumo no Gantt. O resumo
+ * mantém o período informado na criação e o expande quando uma subtarefa
+ * ultrapassa esse intervalo — assim a barra do pai sempre abrange as barras
+ * dos filhos, sem encurtar o prazo que o usuário definiu.
+ */
+export function computeEffectiveRanges(tasks: TaskRow[]): Map<string, TaskRange> {
+  const byId = new Map(tasks.map((task) => [task.id, task]))
+  const childrenByParent = new Map<string, TaskRow[]>()
+
+  for (const task of tasks) {
+    if (!task.parent_id || !byId.has(task.parent_id)) continue
+    const list = childrenByParent.get(task.parent_id)
+    if (list) list.push(task)
+    else childrenByParent.set(task.parent_id, [task])
+  }
+
+  const cache = new Map<string, TaskRange>()
+  const visiting = new Set<string>()
+
+  const resolve = (taskId: string): TaskRange => {
+    const cached = cache.get(taskId)
+    if (cached) return cached
+    const task = byId.get(taskId)
+    if (!task) return { start: null, end: null }
+    // Proteção contra ciclos na hierarquia (o banco também os impede).
+    if (visiting.has(taskId)) return { start: task.start_date, end: task.end_date }
+
+    visiting.add(taskId)
+    let start: string | null = task.start_date
+    let end: string | null = task.end_date
+
+    for (const child of childrenByParent.get(taskId) ?? []) {
+      const childRange = resolve(child.id)
+      if (childRange.start && (!start || childRange.start < start)) start = childRange.start
+      if (childRange.end && (!end || childRange.end > end)) end = childRange.end
+    }
+
+    visiting.delete(taskId)
+    const range: TaskRange = { start, end }
+    cache.set(taskId, range)
+    return range
+  }
+
+  for (const task of tasks) resolve(task.id)
+  return cache
+}
+
 export function hasChildren(tasks: TaskRow[], taskId: string): boolean {
   return tasks.some((task) => task.parent_id === taskId)
 }

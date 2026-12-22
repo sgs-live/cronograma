@@ -212,7 +212,7 @@ export function TaskDialog({ mode, initial, parentName, taskHasChildren = false,
 
           {isSummary ? (
             <p className="text-xs text-muted-foreground">
-              As datas desta atividade são calculadas automaticamente a partir das subtarefas.
+              O período desta atividade é preservado e expandido para abranger as subtarefas.
             </p>
           ) : null}
 

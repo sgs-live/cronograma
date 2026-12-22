@@ -88,7 +88,7 @@ O uso de **HashRouter** garante funcionamento no GitHub Pages sem regras de rees
 ## Fluxo de dados — Editor Gantt
 
 1. **Carga**: `getProject` → `fetchProjectRole` (proprietário ou RPC `is_project_editor`) → `listTasks` + `listDependencies` em paralelo.
-2. **Renderização**: `tasks`/`dependencies` do domínio são memorizadas em `buildSvarTasks`/`buildSvarLinks` e passadas ao SVAR. Tarefas com filhos tornam-se `summary` (datas derivadas dos filhos); marcos viram `milestone`; datas inclusivas do banco são convertidas para fim exclusivo do SVAR (usado com `inclusiveEnd`).
+2. **Renderização**: `tasks`/`dependencies` do domínio são memorizadas em `buildSvarTasks`/`buildSvarLinks` e passadas ao SVAR. Tarefas com filhos tornam-se `summary` (período próprio da atividade unido ao dos descendentes, calculado por `computeEffectiveRanges`); marcos viram `milestone`; datas inclusivas do banco são convertidas para fim exclusivo do SVAR (usado com `inclusiveEnd`).
 3. **Eventos do SVAR** (registrados em `init(api)`):
    - `intercept`: bloqueia criação/exclusão direta de tarefas (somente pelos nossos diálogos) e alteração de vínculos; valida e força `e2s` (FS) em `add-link` (auto-dependência, duplicidade, ciclo); normaliza texto/progresso em `update-task`.
    - `on`: `update-task` (ignora `inProgress`), `add-link`, `delete-link`, `open-task` (estado de recolhimento), `select-task` (seleção controlada), `move-task`/`indent-task` (hierarquia/ordem).

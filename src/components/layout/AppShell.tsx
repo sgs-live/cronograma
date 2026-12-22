@@ -4,6 +4,7 @@ import { ChevronDown, LoaderCircle, LogOut } from 'lucide-react'
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
@@ -63,10 +64,12 @@ export function AppShell() {
               <span className="sr-only">Abrir menu do usuário</span>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-60">
-              <DropdownMenuLabel className="font-normal">
-                <span className="block truncate text-sm font-medium text-foreground">{displayName}</span>
-                <span className="block truncate text-xs text-muted-foreground">{email}</span>
-              </DropdownMenuLabel>
+              <DropdownMenuGroup>
+                <DropdownMenuLabel className="font-normal">
+                  <span className="block truncate text-sm font-medium text-foreground">{displayName}</span>
+                  <span className="block truncate text-xs text-muted-foreground">{email}</span>
+                </DropdownMenuLabel>
+              </DropdownMenuGroup>
               <DropdownMenuSeparator />
               <DropdownMenuItem onClick={handleSignOut} className="cursor-pointer">
                 <LogOut aria-hidden="true" />

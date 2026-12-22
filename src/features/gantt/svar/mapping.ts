@@ -1,4 +1,5 @@
 import type { ILink, ITask } from '@svar-ui/react-gantt'
+import { computeEffectiveRanges } from '@/domain/tasks'
 import { addDays, formatISODate, parseISODate, svarDateToISO, todayISO } from '@/lib/dates'
 import type { DependencyRow, DependencyType, TaskRow } from '@/types/domain'
 
@@ -20,7 +21,8 @@ export function clampProgress(value: number): number {
  * Converte as tarefas do banco para o modelo do SVAR.
  * - Datas do banco são inclusivas (YYYY-MM-DD); o SVAR usa fim exclusivo (dia seguinte, 00:00).
  * - O componente é usado com inclusiveEnd: a grade exibe e aceita a data final inclusiva.
- * - Tarefas com filhos tornam-se "summary" com datas derivadas dos filhos.
+ * - Tarefas com filhos tornam-se "summary" com datas derivadas dos filhos,
+ *   preservando o período próprio da atividade (união dos dois).
  * - Marcos tornam-se "milestone" (somente data inicial).
  */
 export function buildSvarTasks(tasks: TaskRow[], collapsedIds: ReadonlySet<string>): ITask[] {
@@ -37,25 +39,8 @@ export function buildSvarTasks(tasks: TaskRow[], collapsedIds: ReadonlySet<strin
     list.sort((a, b) => a.position - b.position || a.created_at.localeCompare(b.created_at))
   }
 
-  const rangeCache = new Map<string, { start: string | null; end: string | null }>()
-  const computeRange = (taskId: string): { start: string | null; end: string | null } => {
-    const cached = rangeCache.get(taskId)
-    if (cached) return cached
-
-    let minStart: string | null = null
-    let maxEnd: string | null = null
-    for (const child of childrenByParent.get(taskId) ?? []) {
-      const childRange =
-        (childrenByParent.get(child.id)?.length ?? 0) > 0
-          ? computeRange(child.id)
-          : { start: child.start_date, end: child.end_date ?? child.start_date }
-      if (childRange.start && (!minStart || childRange.start < minStart)) minStart = childRange.start
-      if (childRange.end && (!maxEnd || childRange.end > maxEnd)) maxEnd = childRange.end
-    }
-    const range = { start: minStart, end: maxEnd }
-    rangeCache.set(taskId, range)
-    return range
-  }
+  // Período efetivo: união do período próprio da tarefa com o dos descendentes.
+  const effectiveRanges = computeEffectiveRanges(tasks)
 
   const result: ITask[] = []
 
@@ -65,7 +50,7 @@ export function buildSvarTasks(tasks: TaskRow[], collapsedIds: ReadonlySet<strin
     const parent = task.parent_id && byId.has(task.parent_id) ? task.parent_id : undefined
 
     if (isSummary) {
-      const range = computeRange(task.id)
+      const range = effectiveRanges.get(task.id) ?? { start: task.start_date, end: task.end_date }
       const startISO = range.start ?? task.start_date
       const endISO = range.end ?? task.end_date
       result.push({
