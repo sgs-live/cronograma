@@ -121,6 +121,16 @@ Registro cronológico das decisões, entregas, commits, migrações e verificaç
 
 **Verificação:** commit `57c623a`; deploy `51107412858` com sucesso; site 200 servindo o bundle novo (`index-QtH1TyvT.js`). Aviso não bloqueante de Node 20 nas actions (já registrado no README).
 
+### Correção — arraste das bordas das colunas da grade
+
+**Problema levantado pelo usuário:** ao arrastar para a esquerda a borda direita de "Atividade", "Início" e "Término", a borda arrastada não acompanhava o mouse (era a borda da esquerda que vinha para a direita); só a borda direita de "Grupo" respondia.
+
+**Causa:** no SVAR, a largura que sobra no painel é sempre entregue à coluna marcada com `flexgrow` (o `width` dela vira 1px e o espaço extra vem do flexbox). Com `flexgrow` em "Atividade", no meio da tabela, o arraste apenas fazia a coluna flexível crescer e a borda das colunas à direita dela ficava parada.
+
+**Correção:** a coluna flexível passou a ser a última ("%"), de modo que todas as demais podem ser redimensionadas e a borda arrastada acompanha o arraste. A definição das colunas foi centralizada em `src/features/gantt/svar/columns.ts` (editor e composição), com `hasFlexibleColumnLast` e um teste de regressão (16 grupos em `npm test`) que impede a coluna flexível de voltar para o meio da tabela.
+
+**Verificação:** lint, build e testes passaram; commit `edd64d5`; deploy `51114990508` com sucesso; site 200 servindo `index-COLmxxif.js`. A confirmação visual do arraste depende de login no Supabase e ficou a cargo do usuário.
+
 ## Estado final
 
 - Todas as fases planejadas (1 a 7) concluídas e publicadas em `https://sgs-live.github.io/cronograma/`.
