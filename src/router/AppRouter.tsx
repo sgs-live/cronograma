@@ -7,6 +7,7 @@ import { ResetPasswordPage } from '@/features/auth/ResetPasswordPage'
 import { RequireAuth } from '@/features/auth/RequireAuth'
 import { DashboardPage } from '@/features/dashboard/DashboardPage'
 import { SchedulePage } from '@/features/schedules/SchedulePage'
+import { CompositionPage } from '@/features/compositions/CompositionPage'
 
 /**
  * HashRouter para compatibilidade com GitHub Pages:
@@ -38,6 +39,7 @@ export function AppRouter() {
           <Route element={<AppShell />}>
             <Route path="/" element={<DashboardPage />} />
             <Route path="/projects/:projectId" element={<SchedulePage />} />
+            <Route path="/compositions/:compositionId" element={<CompositionPage />} />
           </Route>
         </Route>
 

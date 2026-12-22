@@ -37,3 +37,15 @@ export interface GrantEditorResult {
 }
 
 export type DependencyType = 'FS' | 'SS' | 'FF' | 'SF'
+
+export type CompositionRow = GanttTables['compositions']['Row']
+export type CompositionProjectRow = GanttTables['composition_projects']['Row']
+
+export interface CompositionProjectLink extends CompositionProjectRow {
+  project: { id: string; name: string; owner_id: string } | null
+}
+
+export interface CompositionWithOwner extends CompositionRow {
+  owner: Pick<Profile, 'id' | 'display_name' | 'email'> | null
+  composition_projects: CompositionProjectLink[]
+}

@@ -45,3 +45,27 @@ export async function revokeProjectEditor(projectId: string, userId: string): Pr
   if (error) throw new Error(translateEditorError(error.message))
   return Boolean(data)
 }
+
+export async function listCompositionEditors(compositionId: string): Promise<EditorEntry[]> {
+  const { data, error } = await supabase.rpc('list_composition_editors', { p_composition_id: compositionId })
+  if (error) throw new Error(translateEditorError(error.message))
+  return data ?? []
+}
+
+export async function grantCompositionEditor(compositionId: string, email: string): Promise<GrantEditorResult> {
+  const { data, error } = await supabase.rpc('grant_composition_editor', {
+    p_composition_id: compositionId,
+    p_email: email.trim(),
+  })
+  if (error) throw new Error(translateEditorError(error.message))
+  return data as unknown as GrantEditorResult
+}
+
+export async function revokeCompositionEditor(compositionId: string, userId: string): Promise<boolean> {
+  const { data, error } = await supabase.rpc('revoke_composition_editor', {
+    p_composition_id: compositionId,
+    p_user_id: userId,
+  })
+  if (error) throw new Error(translateEditorError(error.message))
+  return Boolean(data)
+}

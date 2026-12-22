@@ -2,7 +2,7 @@
 
 SPA para criação, edição, visualização, compartilhamento e composição de cronogramas no formato Gantt.
 
-**Status:** Fase 4 (Dashboard) — listagem com busca e papéis, duplicação de cronogramas, compartilhamento pelo card e gerenciamento dos próprios projetos, além do editor Gantt da Fase 3. Composições na próxima fase.
+**Status:** Fase 5 (Composições) — visualização integrada de dois ou mais cronogramas na mesma linha do tempo, com grupos por origem, cores, ordem, visibilidade, persistência e compartilhamento próprio. Acabamento (Fase 6) na próxima etapa.
 
 - Produção: https://sgs-live.github.io/cronograma/
 - Repositório: https://github.com/sgs-live/cronograma
@@ -86,6 +86,18 @@ Matriz de permissões aplicada: todos os autenticados visualizam cronogramas e c
 - Migração: `supabase/migrations/20261222000003_duplicate_project.sql` (função `SECURITY DEFINER`, execução apenas para `authenticated`).
 - Testes: `supabase/tests/phase4_duplicate_project_test.sql` (17 casos em transação revertida).
 
+## Composições (Fase 5)
+
+- **Dashboard**: seções “Minhas composições”, “Compartilhadas comigo” e “Demais composições disponíveis”, com busca também por cronogramas participantes, contagem de cronogramas, proprietário, data de atualização, criar, abrir/visualizar, compartilhar e excluir (proprietário).
+- **Nova composição**: diálogo com nome, descrição e seleção ordenada de dois ou mais cronogramas; criação atômica pela RPC `gantt.create_composition` (remove duplicados preservando a ordem, aplica paleta inicial de cores).
+- **Visualização (`/#/compositions/:id`)**: linha do tempo compartilhada e somente leitura com o SVAR, um grupo (tarefa resumo virtual) por cronograma de origem, atividades com IDs prefixados pelo cronograma, dependências apenas internas de cada origem e intervalo temporal calculado automaticamente.
+- **Identificação de origem**: cada cronograma recebe uma cor de identificação; atividades sem cor própria herdam a cor do cronograma e atividades com cor própria a mantêm; grupos podem ser expandidos/recolhidos.
+- **Painel da composição** (proprietário/editores): reordenar cronogramas, alterar cores, ocultar/exibir (persistido), remover (mínimo de dois cronogramas), adicionar outros cronogramas existentes e abrir o cronograma original. Para os demais usuários, a ocultação é apenas temporária (não persiste).
+- **Permissões independentes**: editar a composição (metadados, ordem, cores, visibilidade, participantes) não concede edição nos cronogramas de origem; compartilhamento próprio via `composition_editors` e RPCs `grant/revoke/list_composition_editor`.
+- **Domínio/mapeamento**: `src/features/gantt/svar/compositionMapping.ts` e `CompositionGantt.tsx` (adaptador somente leitura); serviços em `src/services/compositions.ts`; páginas e diálogos em `src/features/compositions/`.
+- Migração: `supabase/migrations/20261222000004_create_composition.sql`.
+- Testes: `supabase/tests/phase5_composition_test.sql` (23 casos em transação revertida).
+
 ## Estrutura
 
 ```
@@ -95,8 +107,9 @@ src/
 ├─ components/ui           componentes shadcn/ui
 ├─ features/auth           AuthProvider, guards e páginas de autenticação
 ├─ domain                  regras puras (dependências, hierarquia de tarefas)
-├─ features/dashboard      dashboard de cronogramas
-├─ features/gantt/svar     adaptador isolado do SVAR Gantt
+├─ features/dashboard      dashboard de cronogramas e composições
+├─ features/compositions   visualização/painel de composição e diálogos
+├─ features/gantt/svar     adaptadores isolados do SVAR Gantt (editor e composição)
 ├─ features/schedules      editor/visualizador, autosave e diálogos
 ├─ lib                     env.ts, supabase.ts, dates.ts, utils.ts
 ├─ router                  HashRouter e rotas
@@ -104,7 +117,7 @@ src/
 └─ types                   domain.ts e database.types.ts
 ```
 
-As composições (`features/compositions`) e o acabamento (Fase 6) serão criados conforme as fases seguintes.
+O acabamento (Fase 6) e a validação final de recuperação de senha serão realizados conforme as etapas seguintes.
 
 ## Publicação
 
