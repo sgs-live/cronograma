@@ -9,7 +9,7 @@ Registro cronológico das decisões, entregas, commits, migrações e verificaç
 | 3 | Editor Gantt, autosave e compartilhamento | `136603e` (+ `3851f6f` estilo/README) | `50957301398` ✓ e `50957599617` ✓ | `…0002_editors_select_own` | 64 casos |
 | 4 | Dashboard: busca, duplicação e gerenciamento | `8e5e8e7` | `51023206195` ✓ | `…0003_duplicate_project` | 17 casos novos |
 | 5 | Composições | `45633cc` | `51026727643` ✓ | `…0004_create_composition` | 23 casos novos |
-| 6 | Acabamento, testes permanentes e documentação | `__COMMIT_FASE6__` | `__RUN_FASE6__` | — | 104 casos reexecutados |
+| 6 | Acabamento, testes permanentes e documentação | `608f7ce` | `51028518462` | — | 104 casos reexecutados |
 
 ## Diagnóstico inicial (antes da Fase 1, somente leitura)
 
@@ -103,7 +103,7 @@ Registro cronológico das decisões, entregas, commits, migrações e verificaç
 - **Documentação:** README reescrito e criados `docs/ARQUITETURA.md`, `docs/BANCO_DE_DADOS.md`, `docs/OPERACAO_E_PUBLICACAO.md` e este histórico.
 - **Recuperação de senha:** comportamento do `auth-js` com HashRouter confirmado no código instalado (`parseParametersFromURL` lê `?code=` da query adicionada antes do `#/reset-password`; troca PKCE com `code_verifier` local). Configuração de Auth conferida. A entrega real de e-mail e o clique no link dependem de SMTP/caixa de entrada e ficam para validação manual (ver checklist em OPERACAO_E_PUBLICACAO.md).
 
-**Verificação:** `npm run build`, `npm run lint` e `npm test` passam; commit `__COMMIT_FASE6__`; deploy `__RUN_FASE6__` com sucesso; site 200 com os chunks lazy publicados.
+**Verificação:** `npm run build`, `npm run lint` e `npm test` passam; commit `608f7ce`; deploy `51028518462` com sucesso; site 200 com os chunks lazy publicados.
 
 ## Estado final
 
