@@ -128,3 +128,7 @@
     @apply font-sans;
     }
 }
+/* Destaque do dia atual no Gantt (classe retornada por highlightTime) */
+.cg-gantt-host .cg-today {
+  background-color: rgba(37, 99, 235, 0.08);
+}

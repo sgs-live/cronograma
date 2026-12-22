@@ -61,7 +61,7 @@ Localmente, use `.env.local` (não versionado). No GitHub Actions, as duas prime
 - Funções RPC (`SECURITY DEFINER`): `grant_project_editor`, `revoke_project_editor`, `list_project_editors` e equivalentes `grant_composition_editor`, `revoke_composition_editor`, `list_composition_editors`.
 - Integridade no banco: datas consistentes, marcos com data única, hierarquia de tarefas sem ciclos, dependências sem ciclos e somente entre tarefas do mesmo cronograma, `owner_id` imutável, exclusão em cascata.
 - Migração: `supabase/migrations/20261222000001_init_gantt.sql`.
-- Testes de RLS/RPC: `supabase/tests/phase2_rls_test.sql` (63 casos executados em transação revertida; nenhum dado de teste persistido).
+- Testes de RLS/RPC: `supabase/tests/phase2_rls_test.sql` (64 casos executados em transação revertida; nenhum dado de teste persistido).
 - Tipos TypeScript gerados: `src/types/database.types.ts` (`supabase gen types typescript --project-id rdkvvigjmowtvhxqlrnp --schema gantt`).
 
 Matriz de permissões aplicada: todos os autenticados visualizam cronogramas e composições; escrita apenas para proprietário ou editor ativo; exclusão e gerenciamento de editores apenas pelo proprietário; editor de composição não recebe permissão sobre os cronogramas de origem.
