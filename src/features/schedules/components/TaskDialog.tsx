@@ -14,7 +14,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { listParentCandidates } from '@/domain/tasks'
-import type { GroupRow, TaskRow } from '@/types/domain'
+import { TASK_PALETTE, isValidTaskColor } from '@/domain/colors'
+import type { TaskRow } from '@/types/domain'
 import { isValidISODate } from '@/lib/dates'
 
 export interface TaskDraft {
@@ -26,8 +27,10 @@ export interface TaskDraft {
   is_milestone: boolean
   /** Atividade que agrupa esta atividade (null = nível raiz). */
   parent_id: string | null
-  /** Grupo da atividade: define a cor exibida no gráfico. */
-  group_id: string | null
+  /** Cor da atividade ( hexadecimal). */
+  color: string
+  /** Responsável pela atividade (texto livre), exibido na linha da tarefa. */
+  responsible_name: string
 }
 
 interface TaskDialogProps {
@@ -39,9 +42,9 @@ interface TaskDialogProps {
   tasks?: TaskRow[]
   /** Id da atividade sendo editada (usado para excluir a própria descendência da lista de pais). */
   taskId?: string | null
-  /** Grupos do cronograma: a cor exibida vem sempre do grupo escolhido. */
-  groups?: GroupRow[]
   onSubmit?: (draft: TaskDraft) => void
+  /** Reordena a atividade entre os irmãos (usado no modo de edição). */
+  onReorder?: (mode: 'up' | 'down') => void
   onClose: () => void
 }
 
@@ -52,8 +55,8 @@ export function TaskDialog({
   taskHasChildren = false,
   tasks = [],
   taskId = null,
-  groups = [],
   onSubmit,
+  onReorder,
   onClose,
 }: TaskDialogProps) {
   const readOnly = mode === 'view'
@@ -64,7 +67,8 @@ export function TaskDialog({
   const [progress, setProgress] = useState(String(initial.progress))
   const [isMilestone, setIsMilestone] = useState(initial.is_milestone)
   const [parentId, setParentId] = useState<string | null>(initial.parent_id ?? null)
-  const [groupId, setGroupId] = useState<string | null>(initial.group_id ?? null)
+  const [color, setColor] = useState<string>(initial.color)
+  const [responsibleName, setResponsibleName] = useState(initial.responsible_name ?? '')
   const [error, setError] = useState<string | null>(null)
 
   // Candidatos a pai: exclui a própria atividade e sua descendência.
@@ -131,7 +135,8 @@ export function TaskDialog({
       progress: isSummary ? Math.min(100, Math.max(0, Math.round(Number(progress) || 0))) : finalProgress,
       is_milestone: isSummary ? false : isMilestone,
       parent_id: parentId,
-      group_id: groupId,
+      color: isValidTaskColor(color) ? color : TASK_PALETTE[0],
+      responsible_name: responsibleName.trim(),
     })
   }
 
@@ -172,28 +177,48 @@ export function TaskDialog({
               placeholder="Ex.: Levantamento de requisitos"
               disabled={readOnly}
               maxLength={300}
+              autoComplete="off"
               required
             />
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="task-group">Grupo</Label>
-            <select
-              id="task-group"
-              className="h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50 md:text-sm dark:bg-input/30"
-              value={groupId ?? ''}
-              disabled={readOnly}
-              onChange={(event) => setGroupId(event.target.value === '' ? null : event.target.value)}
-            >
-              <option value="">Sem grupo (cor neutra)</option>
-              {groups.map((group) => (
-                <option key={group.id} value={group.id}>
-                  {group.name}
-                </option>
+            <Label>Cor da atividade</Label>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {TASK_PALETTE.map((swatch) => (
+                <button
+                  key={swatch}
+                  type="button"
+                  onClick={() => setColor(swatch)}
+                  disabled={readOnly}
+                  aria-label={'Cor ' + swatch}
+                  aria-pressed={color === swatch}
+                  className={
+                    'size-7 rounded-md ring-offset-2 ring-offset-background transition-all disabled:opacity-50 ' +
+                    (color === swatch ? 'ring-2 ring-ring' : 'ring-1 ring-foreground/10')
+                  }
+                  style={{ backgroundColor: swatch }}
+                />
               ))}
-            </select>
+            </div>
             <p className="text-xs text-muted-foreground">
-              A cor da atividade vem do grupo. Para criar ou alterar grupos, use &quot;Grupos&quot; no topo do cronograma.
+              A cor pertence à tarefa; as subtarefas usam o tom claro dela.
+            </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="task-responsible">Responsável</Label>
+            <Input
+              id="task-responsible"
+              value={responsibleName}
+              onChange={(event) => setResponsibleName(event.target.value)}
+              placeholder="Ex.: Ana Souza"
+              disabled={readOnly}
+              maxLength={200}
+              autoComplete="off"
+            />
+            <p className="text-xs text-muted-foreground">
+              O responsável aparece sobre a barra da tarefa, no quadro.
             </p>
           </div>
 
@@ -216,8 +241,20 @@ export function TaskDialog({
               ))}
             </select>
             <p className="text-xs text-muted-foreground">
-              Atividades agrupadas formam um resumo: viram uma linha de grupo na tabela e uma barra no gráfico.
+              Atividades agrupadas formam um resumo: viram uma linha com barra própria no quadro, e as subtarefas ficam
+              logo abaixo.
             </p>
+            {mode === 'edit' && onReorder ? (
+              <div className="flex items-center gap-2 pt-1">
+                <Button type="button" variant="outline" size="sm" onClick={() => onReorder('up')}>
+                  Subir
+                </Button>
+                <Button type="button" variant="outline" size="sm" onClick={() => onReorder('down')}>
+                  Descer
+                </Button>
+                <span className="text-xs text-muted-foreground">Ordena a atividade entre as irmãs.</span>
+              </div>
+            ) : null}
           </div>
 
           <div className="space-y-1.5">

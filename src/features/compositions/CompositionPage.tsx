@@ -51,13 +51,11 @@ import {
   updateCompositionProject,
 } from '@/services/compositions'
 import { listProjects } from '@/services/projects'
-import { listGroups } from '@/services/groups'
 import { listTasks } from '@/services/tasks'
 import type {
   CompositionProjectLink,
   CompositionWithOwner,
   DependencyRow,
-  GroupRow,
   ProjectRole,
   ProjectWithOwner,
   TaskRow,
@@ -75,7 +73,6 @@ const ROLE_LABEL: Record<ProjectRole, string> = {
 interface ProjectDataset {
   tasks: TaskRow[]
   dependencies: DependencyRow[]
-  groups: GroupRow[]
 }
 
 function errorText(err: unknown): string {
@@ -133,12 +130,11 @@ export function CompositionPage() {
         const ids = loaded.composition_projects.map((link) => link.project_id)
         const entries = await Promise.all(
           ids.map(async (projectId) => {
-            const [tasks, dependencies, groups] = await Promise.all([
+            const [tasks, dependencies] = await Promise.all([
               listTasks(projectId),
               listDependencies(projectId),
-              listGroups(projectId),
             ])
-            return [projectId, { tasks, dependencies, groups }] as const
+            return [projectId, { tasks, dependencies }] as const
           }),
         )
         if (cancelled) return
@@ -193,7 +189,6 @@ export function CompositionPage() {
         visible: link.visible && !locallyHidden.has(link.project_id),
         tasks: data?.tasks ?? [],
         dependencies: data?.dependencies ?? [],
-        groups: data?.groups ?? [],
       }
     })
   }, [composition, projectData, locallyHidden])
@@ -299,12 +294,11 @@ export function CompositionPage() {
     const color = COMPOSITION_COLORS[order % COMPOSITION_COLORS.length]
     const ok = await withConfig(async () => {
       await addCompositionProject({ compositionId: composition.id, projectId, displayOrder: order, color })
-      const [tasks, dependencies, groups] = await Promise.all([
+      const [tasks, dependencies] = await Promise.all([
         listTasks(projectId),
         listDependencies(projectId),
-        listGroups(projectId),
       ])
-      setProjectData((prev) => ({ ...prev, [projectId]: { tasks, dependencies, groups } }))
+      setProjectData((prev) => ({ ...prev, [projectId]: { tasks, dependencies } }))
     })
     if (ok) {
       setAddProjectOpen(false)

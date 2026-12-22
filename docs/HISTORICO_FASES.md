@@ -1,4 +1,4 @@
-# Histórico da construção (Fases 1 a 7)
+# Histórico da construção (Fases 1 a 8)
 
 Registro cronológico das decisões, entregas, commits, migrações e verificações de cada fase. Commits no repositório `sgs-live/cronograma` (branch `main`); cada push dispara o workflow *Deploy to GitHub Pages*.
 
@@ -11,6 +11,7 @@ Registro cronológico das decisões, entregas, commits, migrações e verificaç
 | 5 | Composições | `45633cc` | `51026727643` ✓ | `…0004_create_composition` | 23 casos novos |
 | 6 | Acabamento, testes permanentes e documentação | `608f7ce` | `51028518462` | — | 104 casos reexecutados |
 | 7 | Grupos como entidades e cor por progresso | `57c623a` | `51107412858` ✓ | `…0006_add_task_groups` + `…0007_fix_group_unlink` | — |
+| 8 | Quadro próprio no formato de referência, com tema escuro | pendente | pendente | `…0008_gantt_board_views` | — |
 
 ## Diagnóstico inicial (antes da Fase 1, somente leitura)
 
@@ -135,3 +136,35 @@ Registro cronológico das decisões, entregas, commits, migrações e verificaç
 
 - Todas as fases planejadas (1 a 7) concluídas e publicadas em `https://sgs-live.github.io/cronograma/`.
 - Pontos em aberto/limitações registradas no README (dependências apenas FS na UI; recursos PRO do SVAR não usados; sem testes E2E com credenciais reais; validação de entrega de e-mail de recuperação dependente do SMTP; duplicação não cobre composições; avisos não bloqueantes de Node 20 nas actions e `EBADENGINE` de dependências de desenvolvimento do ESLint no Node local 22.15).
+
+
+### Fase 8 (continuação) — Remoção do grupo
+
+**Decisão do usuário:** o sistema de Grupo pode ser descartado, mantendo a cor por tarefa — do front, do banco e do código.
+
+**Entregas:**
+- Migração `20261222000009_drop_task_groups.sql`: fixa a cor de cada atividade (a tarefa raiz recebe a cor do grupo a que pertencia, as subtarefas recebem a cor da sua raiz), torna `tasks.color` obrigatória, remove as colunas `tasks.group_id` e `tasks.group_name`, remove a tabela `gantt.task_groups` com seus gatilhos e funções, e reescreve `duplicate_project` sem grupos.
+- Código: `src/domain/groups.ts`, `src/services/groups.ts` e o `GroupsDialog` foram removidos; as regras de cor passaram para `src/domain/colors.ts` (paleta, cor neutra, `withAlpha` e o CSS das barras da composição).
+- Editor: o painel "Grupos" saiu do topo, o seletor de grupo do diálogo virou **seletor de cor da atividade** e o `TaskDialog` grava `tasks.color`.
+- Composição: a cor das atividades vem da própria atividade (sem cor, vale a cor do cronograma).
+- Testes de domínio: 23 grupos (`npm test`), lint e build passando.
+## Fase 8 — Quadro próprio no formato de referência, com tema escuro
+
+**Problema levantado pelo usuário:** a visão semanal não se parecia com a imagem de referência; foi pedido eliminar as visões diária e mensal e refazer todo o sistema para se parecer com a imagem, **inclusive com o darktheme**, criando um projeto igual ao da imagem, com os mesmos usuários, tarefas e subtarefas.
+
+**Decisões:**
+- O editor passa a ter **uma única visualização**, desenhada inteiramente em SVG (`src/features/gantt/board/TimelineBoard.tsx`): coluna de atividades à esquerda (tarefa em negrito, subtarefas recuadas e apagadas) e linha do tempo à direita.
+- A escala é de **meses com quatro semanas cada** (W1..W4), como na referência.
+- Cada tarefa ocupa uma linha com uma **linha horizontal que atravessa a faixa inteira**, a barra da tarefa por cima e o **responsável** escrito sobre o início da barra; as subtarefas vêm logo abaixo, no **tom claro** da cor da tarefa, com os **elos em cotovelo** ligando as dependências.
+- A **cor nasce na tarefa**: a cor explícita da atividade quando existe, senão a cor do grupo, senão a cor neutra; a subtarefa usa o tom claro dessa cor. Na barra, a parte concluída é sólida e a pendente translúcida.
+- O tema escuro (azul-marinho) vale para **todo o sistema**: `:root` e `.dark` compartilham a paleta, e o `<html>` nasce com a classe `dark`.
+- As visões diária e mensal, o seletor de grau de visualização e os módulos `domain/board.ts`, `gantt/board/BoardChart.tsx` e `gantt/board/ScheduleBoard.tsx` foram removidos.
+
+**Entregas:**
+- `src/domain/timeline.ts`: regras puras da linha do tempo — linhas (tarefa e subtarefas), escala em meses com quatro semanas, conversões data↔posição, tom claro da cor e dependências visíveis.
+- `src/features/gantt/board/TimelineBoard.tsx`: o quadro (coluna de atividades + SVG com cabeçalho, grade, linha da tarefa, barras e elos), com arrastar, redimensionar, seleção, recolher e criação de dependência.
+- `src/index.css`: tema escuro azul-marinho em todo o sistema e os estilos do quadro (`.cg-board*`), com as cores amostradas da imagem de referência.
+- Projeto de exemplo **PROJECT MANAGEMENT** criado no banco com as cinco tarefas da imagem (Planning, Packaging, Marketing, Sales, Collect Statistics), os responsáveis (Bob Johnson, Henry Leblanc, Anne Hopkins, Benjamin Otterson, Kathy Gaines), as doze subtarefas, as cores e as sete dependências.
+- Testes de domínio: 23 grupos (`npm test`), lint e build passando.
+
+**Verificação:** validado no navegador com login real — o quadro reproduz o desenho de referência (meses, W1..W4, linha da tarefa, responsável sobre a barra, subtarefas claras e elos), o arraste desloca a atividade e salva sozinho (dados de teste revertidos).

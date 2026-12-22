@@ -14,8 +14,7 @@ export type TaskWrite = Pick<
   | 'color'
   | 'position'
   | 'is_milestone'
-  | 'group_id'
-  | 'group_name'
+  | 'responsible_name'
 >
 
 export async function listTasks(projectId: string): Promise<TaskRow[]> {

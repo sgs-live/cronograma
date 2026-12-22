@@ -1,4 +1,5 @@
 import type { TaskRow } from '@/types/domain'
+import { addDaysISO } from '@/lib/dates'
 
 export interface TaskRange {
   start: string | null
@@ -472,4 +473,81 @@ export function applyIndentTask(allTasks: TaskRow[], input: IndentTaskInput): Ta
     return !original || original.parent_id !== item.parent_id || original.position !== item.position
   })
   return { ok: true, tasks, changed }
+}
+
+export interface PeriodChange {
+  /** Atividades alteradas (para gravar). */
+  changed: TaskRow[]
+}
+
+/**
+ * Move uma atividade no tempo.
+ *
+ * - atividade sem filhos: o próprio período é deslocado;
+ * - atividade com filhos: a subárvore inteira desliza, preservando os
+ *   intervalos internos (a linha da tarefa continua envolvendo as subtarefas).
+ */
+export function applyMovePeriod(
+  allTasks: TaskRow[],
+  taskId: string,
+  newStart: string,
+  newEnd: string,
+): PeriodChange {
+  const task = allTasks.find((item) => item.id === taskId)
+  if (!task) return { changed: [] }
+
+  const ranges = computeEffectiveRanges(allTasks)
+  const current = ranges.get(taskId)
+  if (!current || !current.start) return { changed: [] }
+
+  // O deslocamento preserva a duracao: usa o fim quando ele existe.
+  const days = current.end ? differenceInDays(newEnd, current.end) : differenceInDays(newStart, current.start)
+  const subtree = [...collectSubtreeIds(allTasks, [taskId])]
+  const changed: TaskRow[] = []
+
+  for (const id of subtree) {
+    const original = allTasks.find((item) => item.id === id)
+    if (!original) continue
+    const next: TaskRow = { ...original }
+    if (original.start_date) next.start_date = addDaysISO(original.start_date, days)
+    if (original.end_date) next.end_date = addDaysISO(original.end_date, days)
+    if (next.start_date !== original.start_date || next.end_date !== original.end_date) {
+      changed.push(next)
+    }
+  }
+
+  return { changed }
+}
+
+/**
+ * Redimensiona a atividade: o período próprio passa a ser o informado.
+ * O período efetivo continua sendo a união com as subtarefas.
+ */
+export function applyResizePeriod(
+  allTasks: TaskRow[],
+  taskId: string,
+  newStart: string,
+  newEnd: string,
+): PeriodChange {
+  const task = allTasks.find((item) => item.id === taskId)
+  if (!task) return { changed: [] }
+
+  const start = newStart < newEnd ? newStart : newEnd
+  const end = newStart < newEnd ? newEnd : newStart
+  const next: TaskRow = {
+    ...task,
+    start_date: start,
+    end_date: task.is_milestone ? start : end,
+  }
+  if (next.start_date === task.start_date && next.end_date === task.end_date) return { changed: [] }
+  return { changed: [next] }
+}
+
+/** Diferença em dias entre duas datas (b - a). */
+export function differenceInDays(later: string, earlier: string): number {
+  const toIndex = (value: string) => {
+    const [year, month, day] = value.split('-').map(Number)
+    return Math.floor(Date.UTC(year, month - 1, day) / 86400000)
+  }
+  return toIndex(later) - toIndex(earlier)
 }

@@ -1,7 +1,7 @@
 import type { ILink, ITask } from '@svar-ui/react-gantt'
-import { buildBarColorStyle, indexGroups, resolveGroupColor, type BarColorInput } from '@/domain/groups'
+import { buildBarColorStyle, type BarColorInput } from '@/domain/colors'
 import { addDays, parseISODate } from '@/lib/dates'
-import type { DependencyRow, DependencyType, GroupRow, TaskRow } from '@/types/domain'
+import type { DependencyRow, DependencyType, TaskRow } from '@/types/domain'
 import { buildSvarTasks, LINK_TO_SVAR } from './mapping'
 
 export interface CompositionSource {
@@ -11,8 +11,6 @@ export interface CompositionSource {
   visible: boolean
   tasks: TaskRow[]
   dependencies: DependencyRow[]
-  /** Grupos do cronograma de origem: definem a cor das atividades. */
-  groups: GroupRow[]
 }
 
 export interface CompositionDataset {
@@ -59,7 +57,6 @@ export function buildCompositionDataset(
     const projectColor = safeColor(source.color) ?? FALLBACK_COLOR
     const groupId = groupNodeId(source.projectId)
     const taskIds = new Set(source.tasks.map((task) => task.id))
-    const groupsIndex = indexGroups(source.groups)
 
     const collapsedWithin = new Set(
       source.tasks.filter((task) => collapsedNodeIds.has(taskNodeId(source.projectId, task.id))).map((task) => task.id),
@@ -74,10 +71,10 @@ export function buildCompositionDataset(
       const end = task.end_date ?? task.start_date
       if (end && (!maxEnd || end > maxEnd)) maxEnd = end
 
-      // A cor vem do grupo da atividade; sem grupo, vale a cor do cronograma.
+      // A cor vem da própria atividade; sem cor, vale a cor do cronograma.
       bars.push({
         nodeId: taskNodeId(source.projectId, task.id),
-        color: resolveGroupColor(task.group_id, groupsIndex) ?? projectColor,
+        color: task.color ?? projectColor,
         isMilestone: task.is_milestone,
       })
     }

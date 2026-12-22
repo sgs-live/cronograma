@@ -5,7 +5,7 @@ SPA para criação, edição, visualização, compartilhamento e composição de
 - **Produção:** https://sgs-live.github.io/cronograma/
 - **Repositório:** https://github.com/sgs-live/cronograma
 - **Backend:** Supabase — projeto `rdkvvigjmowtvhxqlrnp` (schema dedicado `gantt`)
-- **Status:** Fase 6 (Acabamento) concluída — todas as fases planejadas (1 a 6) implementadas
+- **Status:** Fase 8 (quadro próprio no formato de referência, tema escuro) implementada
 
 > Documentação detalhada em `docs/`:
 > [Arquitetura](docs/ARQUITETURA.md) · [Banco de dados](docs/BANCO_DE_DADOS.md) · [Operação e publicação](docs/OPERACAO_E_PUBLICACAO.md) · [Histórico das fases](docs/HISTORICO_FASES.md)
@@ -15,11 +15,13 @@ SPA para criação, edição, visualização, compartilhamento e composição de
 - **Autenticação (Supabase Auth)**: login por e-mail e senha apenas para usuários já cadastrados (sem cadastro público), sessão persistente, logout e recuperação/redefinição de senha por e-mail.
 - **Perfis**: tabela `gantt.profiles` vinculada 1:1 a `auth.users`, com backfill dos usuários existentes e gatilho para novos usuários; nome de exibição no shell e no dashboard.
 - **Dashboard**: cronogramas e composições organizados em “Meus”, “Compartilhados comigo” e “Demais disponíveis”, com busca, proprietário, papel, data de atualização, criar, abrir/visualizar, duplicar, compartilhar e excluir.
-- **Editor/visualizador Gantt (SVAR React Gantt — núcleo MIT)**: atividades, subtarefas hierárquicas, marcos, datas, progresso, cores, dependências término-início (FS) com bloqueio de ciclos, arrastar/redimensionar, reordenar/indentar, expandir/recolher, zoom, destaque do dia atual, modo somente leitura e salvamento automático com retry/offline.
+- **Editor/visualizador Gantt (quadro próprio em SVG)**: atividades, subtarefas hierárquicas, marcos, datas, progresso, cores por atividade, dependências término-início (FS) com bloqueio de ciclos, arrastar/redimensionar, expandir/recolher, destaque do dia atual, modo somente leitura e salvamento automático com retry/offline.
+- **Quadro próprio em SVG, no formato do desenho de referência**: coluna de atividades à esquerda (tarefa em negrito, subtarefas recuadas e apagadas) e linha do tempo à direita, com meses e as semanas W1..W4, a linha horizontal da tarefa atravessando a faixa, o **responsável** escrito sobre a barra da tarefa, as subtarefas abaixo no tom claro da cor da tarefa e os elos de dependência entre elas.
 - **Compartilhamento de cronogramas**: o proprietário autoriza edição por e-mail (validado no Supabase Auth) e revoga quando quiser; RPCs `grant/revoke/list_project_editor`.
 - **Duplicação de cronograma**: cópia atômica de tarefas, hierarquia e dependências para um novo cronograma do usuário que duplicou (sem herdar editores).
-- **Composições**: visualização combinada somente leitura de dois ou mais cronogramas na mesma linha do tempo, com grupos por origem, cores de identificação, ordem, visibilidade (persistida para editores; temporária para leitores), adicionar/remover cronogramas (mínimo 2), compartilhamento próprio e edição sem afetar os cronogramas de origem.
-- **Qualidade**: RLS em todas as tabelas, funções `SECURITY DEFINER` com `search_path` fixo, testes SQL de segurança (104 casos), testes de domínio (`npm test`), Error Boundary global, code splitting das telas que carregam o SVAR e diálogos responsivos.
+- **Composições**: visualização combinada somente leitura de dois ou mais cronogramas na mesma linha do tempo, com um bloco por cronograma de origem, cores de identificação, ordem, visibilidade (persistida para editores; temporária para leitores), adicionar/remover cronogramas (mínimo 2), compartilhamento próprio e edição sem afetar os cronogramas de origem.
+- **Tema escuro**: todo o sistema em azul-marinho, no tom do desenho de referência.
+- **Qualidade**: RLS em todas as tabelas, funções `SECURITY DEFINER` com `search_path` fixo, testes SQL de segurança (104 casos), testes de domínio (`npm test`), Error Boundary global, code splitting das telas e diálogos responsivos.
 
 ## Stack
 
@@ -28,7 +30,7 @@ SPA para criação, edição, visualização, compartilhamento e composição de
 | Frontend | React 19, TypeScript, Vite 8 |
 | Estilo/UI | Tailwind CSS v4, shadcn/ui (Base UI), Lucide React |
 | Roteamento | React Router 7 (HashRouter — compatível com GitHub Pages) |
-| Gantt | @svar-ui/react-gantt 2.8.5 (núcleo MIT, encapsulado em `src/features/gantt/svar/`) |
+| Gantt | Quadro próprio em SVG (`src/features/gantt/board/`); @svar-ui/react-gantt 2.8.5 (núcleo MIT) apenas na composição (`src/features/gantt/svar/`) |
 | Backend | Supabase (PostgreSQL, Auth, PostgREST, RLS) |
 | Deploy | GitHub Actions → GitHub Pages |
 
@@ -50,7 +52,7 @@ npm run dev                  # http://localhost:5173/cronograma/
 | `npm run build` | Verificação de tipos (`tsc -b`) + build de produção em `dist/` |
 | `npm run preview` | Pré-visualização do build |
 | `npm run lint` | ESLint |
-| `npm test` | Testes de domínio (datas, Gantt, hierarquia, ciclos, composição) via `tsx` |
+| `npm test` | Testes de domínio (datas, hierarquia, ciclos, linha do tempo, composição) via `tsx` |
 | `npm run check` | Executa lint + build + testes de domínio |
 
 ### Variáveis de ambiente
@@ -70,7 +72,7 @@ Localmente use `.env.local` (não versionado). No GitHub Actions, as duas primei
 | RLS, RPCs de editores, integridade | `supabase/tests/phase2_rls_test.sql` | 64/64 |
 | Duplicação de cronograma | `supabase/tests/phase4_duplicate_project_test.sql` | 17/17 |
 | Criação/edição de composições | `supabase/tests/phase5_composition_test.sql` | 23/23 |
-| Domínio (datas, mapeamento Gantt/composição, movimentação, ciclos) | `scripts/check-domain.ts` (`npm test`) | 8/8 grupos |
+| Domínio (datas, mapeamento Gantt/composição, movimentação, ciclos) | `scripts/check-domain.ts` (`npm test`) | 23/23 grupos |
 
 Os testes SQL são executados em transações revertidas (`BEGIN ... ROLLBACK`) com usuários reais existentes, sem persistir dados de teste. Detalhes de execução em [docs/BANCO_DE_DADOS.md](docs/BANCO_DE_DADOS.md) e [docs/OPERACAO_E_PUBLICACAO.md](docs/OPERACAO_E_PUBLICACAO.md).
 

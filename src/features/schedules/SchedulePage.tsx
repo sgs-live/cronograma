@@ -9,9 +9,6 @@ import {
   Info,
   ListPlus,
   LoaderCircle,
-  Palette,
-  PanelLeftClose,
-  PanelLeftOpen,
   Pencil,
   Plus,
   RefreshCw,
@@ -34,30 +31,33 @@ import {
 } from '@/components/ui/dialog'
 import { useAuth } from '@/features/auth/auth-context'
 import { FullScreenLoader } from '@/components/layout/FullScreenLoader'
-import { GanttAdapter, type IndentTaskPayload, type MoveTaskPayload } from '@/features/gantt/svar/GanttAdapter'
+import { TimelineBoard } from '@/features/gantt/board/TimelineBoard'
 import { useChartFullscreen } from '@/features/gantt/useChartFullscreen'
 import { cn } from '@/lib/utils'
-import { applySvarTaskPatch } from '@/features/gantt/svar/mapping'
+import { TASK_PALETTE } from '@/domain/colors'
 import { hasDependency, wouldCreateDependencyCycle } from '@/domain/dependencies'
 import {
-  applyIndentTask,
+  buildTimelineRows,
+  buildTimelineScale,
+  buildVisibleLinks,
+} from '@/domain/timeline'
+import {
+  applyMovePeriod,
   applyMoveTask,
   applyReparentTask,
+  applyResizePeriod,
   computeEffectiveRanges,
   hasChildren as taskHasChildren,
   nextPosition,
   planTaskDeletion,
   type TaskDeletionMode,
 } from '@/domain/tasks'
-import { countTasksByGroup } from '@/domain/groups'
 import { formatDateTimeBR, todayISO } from '@/lib/dates'
 import { listDependencies } from '@/services/dependencies'
-import { createGroup, deleteGroup, listGroups, updateGroup } from '@/services/groups'
 import { getProject, fetchProjectRole, updateProject } from '@/services/projects'
 import { listTasks } from '@/services/tasks'
-import type { DependencyRow, GroupRow, ProjectRole, ProjectWithOwner, TaskRow } from '@/types/domain'
+import type { DependencyRow, ProjectRole, ProjectWithOwner, TaskRow } from '@/types/domain'
 import { DeleteTasksDialog } from './components/DeleteTasksDialog'
-import { GroupsDialog } from './components/GroupsDialog'
 import { ProjectFormDialog } from './components/ProjectFormDialog'
 import { ShareDialog } from './components/ShareDialog'
 import { TaskDialog, type TaskDraft } from './components/TaskDialog'
@@ -116,14 +116,12 @@ export function SchedulePage() {
   const [role, setRole] = useState<ProjectRole | null>(null)
   const [tasks, setTasks] = useState<TaskRow[]>([])
   const [dependencies, setDependencies] = useState<DependencyRow[]>([])
-  const [groups, setGroups] = useState<GroupRow[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [notFound, setNotFound] = useState(false)
 
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(new Set())
-  const [ganttKey, setGanttKey] = useState(0)
 
   const [actionError, setActionError] = useState<string | null>(null)
   const [taskDialog, setTaskDialog] = useState<TaskDialogState | null>(null)
@@ -131,14 +129,8 @@ export function SchedulePage() {
   const [descriptionOpen, setDescriptionOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
   const [deleteConfirm, setDeleteConfirm] = useState<string[] | null>(null)
-  // Painel de grupos: define a cor de cada grupo do cronograma.
-  const [groupsOpen, setGroupsOpen] = useState(false)
-  const [groupBusy, setGroupBusy] = useState(false)
-  const [groupError, setGroupError] = useState<string | null>(null)
   // Como tratar as subtarefas aninhadas na exclusão.
   const [deleteMode, setDeleteMode] = useState<TaskDeletionMode>('promote')
-  // Tabela de atividades recolhida como gaveta: o gráfico ocupa toda a largura do viewport.
-  const [gridVisible, setGridVisible] = useState(true)
   // Tela cheia do gráfico: equivale ao F11 e deixa visível apenas o conteúdo da grade.
   const { isFullscreen, containerRef, enter: enterFullscreen, exit: exitFullscreen } = useChartFullscreen()
 
@@ -160,11 +152,10 @@ export function SchedulePage() {
           setIsLoading(false)
           return
         }
-        const [loadedRole, loadedTasks, loadedDependencies, loadedGroups] = await Promise.all([
+        const [loadedRole, loadedTasks, loadedDependencies] = await Promise.all([
           fetchProjectRole(projectId, userId, loadedProject.owner_id),
           listTasks(projectId),
           listDependencies(projectId),
-          listGroups(projectId),
         ])
         if (cancelled) return
         tasksRef.current = loadedTasks
@@ -173,7 +164,6 @@ export function SchedulePage() {
         setRole(loadedRole)
         setTasks(loadedTasks)
         setDependencies(loadedDependencies)
-        setGroups(loadedGroups)
         setIsLoading(false)
       } catch (err) {
         if (cancelled) return
@@ -190,13 +180,17 @@ export function SchedulePage() {
 
   const canEdit = role === 'owner' || role === 'editor'
 
-  // A API do Gantt não é mais usada para zoom: os botões de lupa controlam a tela cheia.
-  const handleApiReady = useCallback(() => {}, [])
-
   // Período efetivo exibido na grade: união do prazo próprio com o dos filhos.
   const effectiveRanges = useMemo(() => computeEffectiveRanges(tasks), [tasks])
-  // Quantidade de atividades por grupo, exibida no painel de grupos.
-  const groupTaskCounts = useMemo(() => countTasksByGroup(tasks), [tasks])
+  // Linhas da linha do tempo: cada tarefa com as suas subtarefas.
+  const boardRows = useMemo(
+    () => buildTimelineRows(tasks, collapsedIds),
+    [tasks, collapsedIds],
+  )
+  // Escala: meses de largura fixa, com quatro semanas cada.
+  const timeline = useMemo(() => buildTimelineScale(boardRows), [boardRows])
+  // Dependências cujas duas pontas aparecem nas linhas do quadro.
+  const boardLinks = useMemo(() => buildVisibleLinks(dependencies, boardRows), [dependencies, boardRows])
 
   const selectedTaskIds = useMemo(() => {
     const existing = new Set(tasks.map((task) => task.id))
@@ -216,22 +210,17 @@ export function SchedulePage() {
     setDependencies(next)
   }, [])
 
-  // ----- Callbacks do adaptador SVAR -----
+  // ----- Interações do quadro -----
   const handleSelectionChange = useCallback((ids: string[]) => {
     setSelectedIds(ids)
   }, [])
 
-  const handleOpenChange = useCallback((id: string, open: boolean) => {
+  const handleToggleCollapse = useCallback((id: string) => {
     setCollapsedIds((prev) => {
       const next = new Set(prev)
-      if (open) next.delete(id)
-      else next.add(id)
+      if (!next.delete(id)) next.add(id)
       return next
     })
-  }, [])
-
-  const handleInvalidAction = useCallback((message: string) => {
-    setActionError(message)
   }, [])
 
   const validateNewLink = useCallback((source: string, target: string): string | null => {
@@ -248,17 +237,27 @@ export function SchedulePage() {
     return null
   }, [])
 
-  const handleTaskInlineUpdate = useCallback(
-    (taskId: string, patch: Record<string, unknown>) => {
+  /** Move a atividade (e as subtarefas) no tempo. */
+  const handleMove = useCallback(
+    (taskId: string, start: string, end: string) => {
       const current = tasksRef.current
-      const existing = current.find((task) => task.id === taskId)
-      if (!existing) return
-      const children = current.some((task) => task.parent_id === taskId)
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const updated = applySvarTaskPatch(existing, patch as any, children)
-      if (!updated) return
-      replaceTasks(current.map((task) => (task.id === taskId ? updated : task)))
-      autosave.markTaskUpsert(updated)
+      const { changed } = applyMovePeriod(current, taskId, start, end)
+      if (changed.length === 0) return
+      const byId = new Map(changed.map((task) => [task.id, task]))
+      replaceTasks(current.map((task) => byId.get(task.id) ?? task))
+      autosave.markTasksUpsert(changed)
+    },
+    [autosave, replaceTasks],
+  )
+
+  /** Redimensiona o período próprio da atividade. */
+  const handleResize = useCallback(
+    (taskId: string, start: string, end: string) => {
+      const current = tasksRef.current
+      const { changed } = applyResizePeriod(current, taskId, start, end)
+      if (changed.length === 0) return
+      replaceTasks(current.map((task) => (task.id === taskId ? changed[0] : task)))
+      autosave.markTasksUpsert(changed)
     },
     [autosave, replaceTasks],
   )
@@ -297,48 +296,25 @@ export function SchedulePage() {
     [autosave, replaceDependencies],
   )
 
-  const rejectAndResync = useCallback((message: string) => {
-    setActionError(message)
-    // Força a remontagem do Gantt para voltar ao estado persistido no domínio.
-    setGanttKey((value) => value + 1)
-  }, [])
-
-  const handleMoveTask = useCallback(
-    (payload: MoveTaskPayload) => {
+  /**
+   * Reordena a atividade entre os irmãos (subir/descer).
+   *
+   * A grade do SVAR permitia reordenar arrastando; com o quadro próprio a
+   * reordenação acontece pelo diálogo de edição da atividade.
+   */
+  const handleReorder = useCallback(
+    (taskId: string, mode: 'up' | 'down') => {
       const current = tasksRef.current
-      const moving = current.find((task) => task.id === payload.id)
-      if (!moving) return
-      if (payload.mode === 'child' && payload.target) {
-        const target = current.find((task) => task.id === payload.target)
-        if (target && target.is_milestone) {
-          rejectAndResync('Marcos não podem receber subtarefas.')
-          return
-        }
-      }
-      const result = applyMoveTask(current, payload)
+      const result = applyMoveTask(current, { id: taskId, mode })
       if (!result.ok) {
-        rejectAndResync(result.message)
+        setActionError(result.message)
         return
       }
       if (result.changed.length === 0) return
       replaceTasks(result.tasks)
       autosave.markTasksUpsert(result.changed)
     },
-    [autosave, rejectAndResync, replaceTasks],
-  )
-
-  const handleIndentTask = useCallback(
-    (payload: IndentTaskPayload) => {
-      const result = applyIndentTask(tasksRef.current, payload)
-      if (!result.ok) {
-        rejectAndResync(result.message)
-        return
-      }
-      if (result.changed.length === 0) return
-      replaceTasks(result.tasks)
-      autosave.markTasksUpsert(result.changed)
-    },
-    [autosave, rejectAndResync, replaceTasks],
+    [autosave, replaceTasks],
   )
 
   // ----- Toolbar -----
@@ -379,12 +355,10 @@ export function SchedulePage() {
         start_date: draft.start_date,
         end_date: draft.is_milestone ? draft.start_date : draft.end_date,
         progress: draft.is_milestone ? 0 : draft.progress,
-        color: null,
+        color: draft.color,
         position: nextPosition(current, newParentId),
         is_milestone: draft.is_milestone,
-        group_id: draft.group_id,
-        // Espelho do grupo: o banco preenche com o nome do grupo vinculado.
-        group_name: groups.find((group) => group.id === draft.group_id)?.name ?? null,
+        responsible_name: draft.responsible_name,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       }
@@ -426,13 +400,11 @@ export function SchedulePage() {
         name: draft.name,
         description: draft.description,
         progress: hasKids ? draft.progress : draft.is_milestone ? 0 : draft.progress,
-        color: null,
+        color: draft.color,
         is_milestone: hasKids ? false : draft.is_milestone,
         start_date: hasKids ? existing.start_date : draft.start_date,
         end_date: hasKids ? existing.end_date : draft.is_milestone ? draft.start_date : draft.end_date,
-        group_id: draft.group_id,
-        // Espelho do grupo: enviado junto do id para que a desvinculação seja respeitada.
-        group_name: groups.find((group) => group.id === draft.group_id)?.name ?? null,
+        responsible_name: draft.responsible_name,
       }
       replaceTasks(base.map((task) => (task.id === existing.id ? merged : task)))
       const upserts = new Map<string, TaskRow>()
@@ -461,56 +433,6 @@ export function SchedulePage() {
     setDeleteConfirm(null)
     setSelectedIds([])
     setTaskDialog(null)
-  }
-
-  // ----- Grupos -----
-  // Recarrega grupos e atividades: excluir um grupo deixa as atividades sem grupo.
-  const refreshGroups = useCallback(async () => {
-    if (!projectId) return
-    const [freshGroups, freshTasks] = await Promise.all([listGroups(projectId), listTasks(projectId)])
-    setGroups(freshGroups)
-    replaceTasks(freshTasks)
-  }, [projectId, replaceTasks])
-
-  const runGroupAction = useCallback(
-    async (action: () => Promise<void>) => {
-      setGroupBusy(true)
-      setGroupError(null)
-      try {
-        await action()
-        await refreshGroups()
-      } catch (err) {
-        setGroupError(err instanceof Error ? err.message : 'Não foi possível salvar o grupo.')
-      } finally {
-        setGroupBusy(false)
-      }
-    },
-    [refreshGroups],
-  )
-
-  function handleGroupCreate(name: string, color: string) {
-    if (!projectId) return
-    void runGroupAction(async () => {
-      await createGroup(projectId, { name, color, position: groups.length })
-    })
-  }
-
-  function handleGroupRename(groupId: string, name: string) {
-    void runGroupAction(async () => {
-      await updateGroup(groupId, { name })
-    })
-  }
-
-  function handleGroupRecolor(groupId: string, color: string) {
-    void runGroupAction(async () => {
-      await updateGroup(groupId, { color })
-    })
-  }
-
-  function handleGroupDelete(groupId: string) {
-    void runGroupAction(async () => {
-      await deleteGroup(groupId)
-    })
   }
 
   // ----- Render -----
@@ -554,7 +476,6 @@ export function SchedulePage() {
           mode="create"
           parentName={parent?.name ?? null}
           tasks={tasks}
-          groups={groups}
           initial={{
             name: '',
             description: '',
@@ -563,7 +484,8 @@ export function SchedulePage() {
             progress: 0,
             is_milestone: false,
             parent_id: taskDialog.parentId,
-            group_id: null,
+            color: TASK_PALETTE[0],
+            responsible_name: '',
           }}
           onSubmit={handleTaskSubmit}
           onClose={() => setTaskDialog(null)}
@@ -582,7 +504,6 @@ export function SchedulePage() {
             taskHasChildren={hasKids}
             tasks={tasks}
             taskId={task.id}
-            groups={groups}
             initial={{
               name: task.name,
               description: task.description,
@@ -591,9 +512,11 @@ export function SchedulePage() {
               progress: task.progress,
               is_milestone: task.is_milestone,
               parent_id: task.parent_id ?? null,
-              group_id: task.group_id ?? null,
+              color: task.color ?? TASK_PALETTE[0],
+              responsible_name: task.responsible_name ?? '',
             }}
             onSubmit={taskDialog.mode === 'edit' ? handleTaskSubmit : undefined}
+            onReorder={taskDialog.mode === 'edit' ? (mode) => handleReorder(task.id, mode) : undefined}
             onClose={() => setTaskDialog(null)}
           />
         )
@@ -632,10 +555,6 @@ export function SchedulePage() {
             <SaveIndicator status={autosave.status} />
           </p>
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => setGroupsOpen(true)}>
-              <Palette aria-hidden="true" />
-              Grupos
-            </Button>
             <Button variant="outline" size="sm" onClick={() => setDescriptionOpen(true)}>
               <FileText aria-hidden="true" />
               Descrição
@@ -705,8 +624,8 @@ export function SchedulePage() {
           isFullscreen && 'fixed inset-0 z-50 h-dvh w-screen bg-background',
         )}
       >
-        <Card className="min-h-0 flex-1 gap-0 overflow-hidden bg-background py-0">
-        <div className="flex shrink-0 flex-col gap-2 border-b p-2 sm:flex-row sm:items-center sm:justify-between">
+        <Card className="min-h-0 flex-1 gap-0 overflow-hidden bg-card py-0">
+        <div className="flex shrink-0 flex-col gap-2 border-b border-border/60 bg-card p-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap items-center gap-1.5">
             {canEdit ? (
               <>
@@ -767,15 +686,6 @@ export function SchedulePage() {
           </div>
 
           <div className="flex items-center gap-1.5">
-            <Button
-              size="icon-sm"
-              variant="outline"
-              title={gridVisible ? 'Recolher a tabela de atividades' : 'Exibir a tabela de atividades'}
-              aria-label={gridVisible ? 'Recolher a tabela de atividades' : 'Exibir a tabela de atividades'}
-              onClick={() => setGridVisible((value) => !value)}
-            >
-              {gridVisible ? <PanelLeftClose aria-hidden="true" /> : <PanelLeftOpen aria-hidden="true" />}
-            </Button>
             <span className="mr-1 hidden text-xs text-muted-foreground sm:inline">
               {isFullscreen ? 'Sair da tela cheia' : 'Tela cheia'}
             </span>
@@ -801,26 +711,21 @@ export function SchedulePage() {
         </div>
 
         <div className="relative min-h-0 w-full flex-1">
-          <GanttAdapter
-            key={project.id + '-' + ganttKey}
-            tasks={tasks}
-            dependencies={dependencies}
-            groups={groups}
-            readonly={!canEdit}
-            collapsedIds={collapsedIds}
+          <TimelineBoard
+            rows={boardRows}
+            scale={timeline}
+            title={project.name.toUpperCase()}
+            links={boardLinks}
             selectedIds={selectedTaskIds}
-            highlightToday
-            showGrid={gridVisible}
-            onApiReady={handleApiReady}
-            onSelectionChange={handleSelectionChange}
-            onOpenChange={handleOpenChange}
-            onTaskInlineUpdate={handleTaskInlineUpdate}
-            onLinkAdd={handleLinkAdd}
-            onLinkDelete={handleLinkDelete}
-            onMoveTask={handleMoveTask}
-            onIndentTask={handleIndentTask}
-            onInvalidAction={handleInvalidAction}
-            validateNewLink={validateNewLink}
+            collapsedIds={collapsedIds}
+            readonly={!canEdit}
+            onSelect={(id) => handleSelectionChange([id])}
+            onOpenTask={(id) => setTaskDialog({ mode: canEdit ? 'edit' : 'view', taskId: id })}
+            onToggleCollapse={handleToggleCollapse}
+            onMove={handleMove}
+            onResize={handleResize}
+            onCreateLink={handleLinkAdd}
+            onDeleteLink={handleLinkDelete}
           />
           {tasks.length === 0 ? (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-background/70 p-6">
@@ -833,11 +738,12 @@ export function SchedulePage() {
           ) : null}
         </div>
 
-        <p className="shrink-0 border-t px-3 py-1.5 text-[11px] leading-relaxed text-muted-foreground">
-          Dicas: edite o nome diretamente na grade; arraste as barras para mudar datas e redimensione pelas extremidades.
+        <p className="shrink-0 border-t border-border/60 bg-card px-3 py-1.5 text-[11px] leading-relaxed text-muted-foreground">
+          Cada tarefa ocupa uma linha com a sua barra e o responsável; as subtarefas ficam logo abaixo, com as
+          barras mais claras e os elos de dependência entre elas.
           {canEdit
-            ? ' Para criar uma dependência término-início, arraste a alça de uma atividade até outra atividade. Selecione um vínculo para excluí-lo. Expanda ou recolha subtarefas pela seta na grade.'
-            : ' Expanda ou recolha subtarefas pela seta na grade e use os botões de lupa para alternar a tela cheia.'}
+            ? ' Arraste as barras para mudar as datas, use as bordas para redimensionar e arraste o círculo branco até outra barra para criar uma dependência. Clique duas vezes numa atividade para editar os dados.'
+            : ' Expanda ou recolha as subtarefas pela seta ao lado do nome.'}
         </p>
         </Card>
       </div>
@@ -860,21 +766,6 @@ export function SchedulePage() {
             }
           }}
           onClose={() => setProjectDialogOpen(false)}
-        />
-      ) : null}
-
-      {groupsOpen ? (
-        <GroupsDialog
-          groups={groups}
-          taskCounts={groupTaskCounts}
-          canEdit={canEdit}
-          busy={groupBusy}
-          error={groupError}
-          onCreate={handleGroupCreate}
-          onRename={handleGroupRename}
-          onRecolor={handleGroupRecolor}
-          onDelete={handleGroupDelete}
-          onClose={() => setGroupsOpen(false)}
         />
       ) : null}
 

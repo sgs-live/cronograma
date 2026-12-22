@@ -1,14 +1,7 @@
 import type { ILink, ITask } from '@svar-ui/react-gantt'
 import { computeEffectiveRanges } from '@/domain/tasks'
-import {
-  buildBarColorStyle,
-  buildGroupDotStyle,
-  indexGroups,
-  taskColor,
-  type BarColorInput,
-} from '@/domain/groups'
-import { addDays, formatISODate, parseISODate, svarDateToISO, todayISO } from '@/lib/dates'
-import type { DependencyRow, DependencyType, GroupRow, TaskRow } from '@/types/domain'
+import { addDays, parseISODate } from '@/lib/dates'
+import type { DependencyRow, DependencyType, TaskRow } from '@/types/domain'
 
 export type SvarLinkType = 'e2s' | 's2s' | 'e2e' | 's2e'
 
@@ -110,106 +103,6 @@ export function buildSvarLinks(dependencies: DependencyRow[]): ILink[] {
     type: LINK_TO_SVAR[(dep.type as DependencyType) in LINK_TO_SVAR ? (dep.type as DependencyType) : 'FS'],
     ...(dep.lag ? { lag: dep.lag } : {}),
   }))
-}
-
-/**
- * Aplica um patch vindo do SVAR (evento update-task) sobre a tarefa do domínio.
- * Retorna null quando nada mudou ou quando o patch não é aplicável.
- */
-export function applySvarTaskPatch(existing: TaskRow, patch: Partial<ITask>, taskHasChildren: boolean): TaskRow | null {
-  const next: TaskRow = { ...existing }
-
-  if (typeof patch.text === 'string') {
-    const name = patch.text.trim().slice(0, 300)
-    if (!name) return null
-    next.name = name
-  }
-
-  if (taskHasChildren) {
-    // Datas de tarefas resumo são derivadas dos filhos; apenas o progresso pode ser editado.
-    if (patch.progress !== undefined && typeof patch.progress === 'number' && Number.isFinite(patch.progress)) {
-      next.progress = clampProgress(patch.progress)
-    }
-    return sameTask(existing, next) ? null : next
-  }
-
-  const datesTouched =
-    patch.start !== undefined || patch.end !== undefined || patch.duration !== undefined
-
-  if (existing.is_milestone) {
-    next.progress = 0
-    if (datesTouched) {
-      const startISO = svarDateToISO(patch.start) ?? existing.start_date ?? todayISO()
-      next.start_date = startISO
-      next.end_date = startISO
-    }
-  } else {
-    if (datesTouched) {
-      let startISO = existing.start_date
-      if (patch.start !== undefined) {
-        startISO = svarDateToISO(patch.start) ?? startISO
-      }
-      if (!startISO) {
-        startISO = svarDateToISO(patch.end) ?? todayISO()
-      }
-      const startDate = parseISODate(startISO)
-
-      let endDate: Date = existing.end_date ? parseISODate(existing.end_date) : startDate
-      if (patch.end !== undefined) {
-        // patch.end é o início do dia seguinte ao último dia (fim exclusivo)
-        const endExclusive = svarDateToISO(patch.end)
-        if (endExclusive) endDate = addDays(parseISODate(endExclusive), -1)
-      }
-      if (patch.start !== undefined && patch.end === undefined && typeof patch.duration === 'number') {
-        endDate = addDays(startDate, Math.max(0, Math.round(patch.duration)) - 1)
-      }
-      if (endDate.getTime() < startDate.getTime()) endDate = startDate
-
-      next.start_date = startISO
-      next.end_date = formatISODate(endDate)
-    }
-
-    if (patch.progress !== undefined && typeof patch.progress === 'number' && Number.isFinite(patch.progress)) {
-      next.progress = clampProgress(patch.progress)
-    }
-  }
-
-  return sameTask(existing, next) ? null : next
-}
-
-function sameTask(a: TaskRow, b: TaskRow): boolean {
-  return (
-    a.name === b.name &&
-    a.start_date === b.start_date &&
-    a.end_date === b.end_date &&
-    a.progress === b.progress &&
-    a.parent_id === b.parent_id &&
-    a.position === b.position &&
-    a.is_milestone === b.is_milestone
-  )
-}
-
-/**
- * CSS dinâmico das cores do gráfico.
- *
- * A cor da barra vem sempre do grupo da atividade: a parte concluída é
- * desenhada na cor do grupo de forma sólida e a parte pendente na mesma cor
- * de forma translúcida.
- */
-export function buildColorStyle(tasks: TaskRow[], groups: GroupRow[]): string {
-  const index = indexGroups(groups)
-
-  const bars: BarColorInput[] = tasks.map((task) => ({
-    nodeId: task.id,
-    color: taskColor(task, index),
-    isMilestone: task.is_milestone,
-  }))
-
-  const rules: string[] = [buildBarColorStyle(bars)]
-  for (const task of tasks) {
-    rules.push(buildGroupDotStyle(task.id, taskColor(task, index)))
-  }
-  return rules.join('')
 }
 
 export { LINK_TO_SVAR }

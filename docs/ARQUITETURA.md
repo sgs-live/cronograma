@@ -9,8 +9,8 @@ Decisões arquiteturais centrais:
 1. **Segurança no banco, não na interface**: toda regra de escrita é aplicada por políticas RLS e funções `SECURITY DEFINER`; a UI apenas reflete o papel calculado.
 2. **Schema dedicado `gantt`**: o projeto Supabase é compartilhado com outros sistemas (219 tabelas em `public`). Todas as tabelas da plataforma ficam no schema `gantt`, exposto no PostgREST (`db_schema` inclui `gantt`), sem colidir com tabelas existentes.
 3. **Entidades independentes**: cronogramas e composições têm proprietário, editores e permissões próprios. Editar uma composição nunca concede edição sobre os cronogramas de origem.
-4. **SVAR encapsulado**: apenas `src/features/gantt/svar/*` importa `@svar-ui/react-gantt`; o restante da aplicação trabalha com tipos de domínio e callbacks.
-5. **Regras puras testáveis**: datas, hierarquia, ciclos e mapeamento para o SVAR vivem em `src/domain/` e `src/features/gantt/svar/*Mapping.ts`, sem dependência de React/Supabase, cobertos por `scripts/check-domain.ts`.
+4. **Quadro próprio no editor**: o editor de cronograma desenha o quadro inteiro em SVG (`src/features/gantt/board/`), sem biblioteca de Gantt; o SVAR permanece apenas na visualização de composição (`src/features/gantt/svar/*`), única parte que importa `@svar-ui/react-gantt`.
+5. **Regras puras testáveis**: datas, hierarquia, ciclos, a linha do tempo e o mapeamento para o SVAR vivem em `src/domain/` e `src/features/gantt/svar/*Mapping.ts`, sem dependência de React/Supabase, cobertos por `scripts/check-domain.ts`.
 
 ## Diagrama de camadas
 
@@ -20,8 +20,8 @@ Decisões arquiteturais centrais:
 └──────────────┬─────────────────────────────┬─────────────────────┬──────────────────┘
                │                             │                     │
         ┌──────▼──────┐              ┌───────▼────────┐    ┌───────▼─────────────┐
-        │  services/  │              │   domain/      │    │ features/gantt/svar │
-        │ (Supabase)  │              │ regras puras   │    │ adapters + mapeamento│
+        │  services/  │              │   domain/      │    │ features/gantt/      │
+        │ (Supabase)  │              │ regras puras   │    │ board (editor) + svar │
         └──────┬──────┘              └────────────────┘    └─────────────────────┘
                │
         ┌──────▼───────────────────────────────────────────────────────────────┐
@@ -40,24 +40,24 @@ Decisões arquiteturais centrais:
 |---|---|
 | `src/lib/env.ts` | Leitura das variáveis `VITE_*`, validação de presença e montagem da URL de retorno da recuperação de senha. |
 | `src/lib/supabase.ts` | Cliente Supabase único, tipado com `Database`, schema `gantt`, PKCE e sessão persistente. |
-| `src/lib/dates.ts` | Datas sem fuso no formato `YYYY-MM-DD` (parse/format local, soma de dias, conversão de valores do SVAR). |
+| `src/lib/dates.ts` | Datas sem fuso no formato `YYYY-MM-DD` (parse/format local, soma de dias, conversão de valores do SVAR e índice de dia). |
 | `src/types/database.types.ts` | Tipos gerados do banco (`supabase gen types typescript --schema gantt`). |
 | `src/types/domain.ts` | Aliases e tipos de domínio (ProjectWithOwner, TaskRow, CompositionWithOwner, papéis etc.). |
 | `src/services/profiles.ts` | Leitura/atualização do perfil do usuário autenticado. |
 | `src/services/projects.ts` | Listar/obter/criar/atualizar/excluir cronogramas, projetos compartilhados comigo, papel do usuário e `duplicateProject`. |
 | `src/services/tasks.ts` / `dependencies.ts` | Listar e persistir em lote (upsert/delete) tarefas e dependências. |
-| `src/services/groups.ts` | Listar, criar, renomear, recolorir e excluir os grupos do cronograma (nome e cor). |
 | `src/services/editors.ts` | RPCs de editores de cronograma e de composição + tradução de erros. |
 | `src/services/compositions.ts` | CRUD de composições e vínculos (ordem, cor, visibilidade), `createComposition`, papel e tradução de erros. |
 | `src/features/auth/` | `AuthProvider` (sessão + perfil + recuperação/redefinição), `RequireAuth`, `GuestOnly`, `AuthLayout` e páginas de login/recuperação/redefinição. |
 | `src/features/dashboard/` | Dashboard unificado de cronogramas e composições. |
-| `src/features/schedules/` | `SchedulePage` (editor/visualizador), `useAutosave`, diálogos `TaskDialog`, `GroupsDialog` (define a cor de cada grupo), `ProjectFormDialog`, `ShareDialog`. |
 | `src/features/compositions/` | `CompositionPage` (visualização + painel de configuração), `CompositionCreateDialog`, `CompositionShareDialog`. |
-| `src/features/gantt/svar/` | `GanttAdapter` + `mapping.ts` (editor) e `CompositionGantt` + `compositionMapping.ts` (composição). |
-| `src/domain/tasks.ts` | Subárvore, próxima posição, descendência, ordenação pais-primeiro, `applyMoveTask`, `applyIndentTask`, `applyReparentTask` (mover para outro pai), `listParentCandidates`, `planTaskDeletion` (excluir em cascata ou promover subtarefas). |
-| `src/domain/groups.ts` | Regras puras de cor dos grupos: paleta, cor efetiva da atividade, `withAlpha` e o CSS das barras (parte concluída sólida, parte pendente translúcida). |
+| `src/features/gantt/board/` | Quadro do editor: `TimelineBoard` (coluna de atividades + linha do tempo em SVG, com a linha da tarefa, as barras e os elos de dependência). |
+| `src/features/gantt/svar/` | SVAR restrito à composição: `CompositionGantt` + `compositionMapping.ts` + `mapping.ts` + `columns.ts`. |
+| `src/domain/tasks.ts` | Subárvore, próxima posição, descendência, ordenação pais-primeiro, `applyMoveTask`, `applyIndentTask`, `applyReparentTask` (mover para outro pai), `applyMovePeriod`/`applyResizePeriod` (mover e redimensionar no tempo), `listParentCandidates`, `planTaskDeletion` (excluir em cascata ou promover subtarefas). |
+| `src/domain/timeline.ts` | Regras puras da linha do tempo: linhas (tarefa e subtarefas), escala em meses com quatro semanas, conversões data↔posição, tom claro da cor e dependências visíveis. |
+| `src/domain/colors.ts` | Paleta de cores das atividades, cor neutra, `withAlpha` e o CSS das barras da composição. |
 | `src/domain/dependencies.ts` | Duplicidade e detecção de ciclos em dependências. |
-| `src/router/AppRouter.tsx` | HashRouter, rotas protegidas e lazy loading das telas com SVAR. |
+| `src/router/AppRouter.tsx` | HashRouter, rotas protegidas e lazy loading das telas do cronograma e da composição. |
 | `src/components/` | `ErrorBoundary`, `AppShell` (header, menu do usuário, Suspense), `BrandMark`, `FullScreenLoader`, UI shadcn. |
 | `scripts/check-domain.ts` | Testes de domínio executados por `npm test`. |
 | `supabase/migrations/` | Migrações SQL versionadas. |
@@ -87,16 +87,33 @@ O uso de **HashRouter** garante funcionamento no GitHub Pages sem regras de rees
 - Erros comuns do Auth são traduzidos em `auth-errors.ts`.
 - A conta já existente no projeto compartilhado tem `disable_signup = true`; não há tela de cadastro.
 
-## Fluxo de dados — Editor Gantt
+## Fluxo de dados — Editor do Cronograma
 
 1. **Carga**: `getProject` → `fetchProjectRole` (proprietário ou RPC `is_project_editor`) → `listTasks` + `listDependencies` + `listGroups` em paralelo.
-2. **Renderização**: `tasks`/`dependencies` do domínio são memorizadas em `buildSvarTasks`/`buildSvarLinks` e passadas ao SVAR. Tarefas com filhos tornam-se `summary` (período próprio da atividade unido ao dos descendentes, calculado por `computeEffectiveRanges`); marcos viram `milestone`; datas inclusivas do banco são convertidas para fim exclusivo do SVAR (usado com `inclusiveEnd`).
-3. **Eventos do SVAR** (registrados em `init(api)`):
-   - `intercept`: bloqueia criação/exclusão direta de tarefas (somente pelos nossos diálogos) e alteração de vínculos; valida e força `e2s` (FS) em `add-link` (auto-dependência, duplicidade, ciclo); normaliza texto/progresso em `update-task`.
-   - `on`: `update-task` (ignora `inProgress`), `add-link`, `delete-link`, `open-task` (estado de recolhimento), `select-task` (seleção controlada), `move-task`/`indent-task` (hierarquia/ordem).
-4. **Mutação**: `applySvarTaskPatch` / `applyMoveTask` / `applyIndentTask` atualizam o estado local e enfileiram alterações no autosave; validações rejeitadas mostram alerta e remontam o Gantt (`key` incrementada) para ressincronizar com o domínio.
-5. **Persistência**: `useAutosave` agrupa upserts/deletes de tarefas e dependências e grava no Supabase (ver abaixo).
-6. **Aparência**: a cor da barra vem sempre do grupo da atividade. O CSS dinâmico (`[data-task-id="..."]`) pinta a parte concluída na cor do grupo de forma **sólida** e a parte pendente na mesma cor de forma **translúcida** (100% de progresso deixa a barra toda sólida, 0% toda translúcida); marcos usam a cor sólida. O dia atual é destacado por `highlightTime` (classe `cg-today`).
+2. **Linha do tempo**: o quadro tem **uma única visualização**, no formato do desenho de referência, montada em `src/domain/timeline.ts`:
+
+   | Elemento | Desenho |
+   |---|---|
+   | Coluna de atividades | à esquerda, com o nome do cronograma no cabeçalho; cada tarefa em negrito e as subtarefas recuadas e em tom apagado |
+   | Escala | meses de largura fixa, com quatro semanas cada (W1..W4) |
+   | Linha da tarefa | uma linha horizontal que atravessa a faixa inteira; a barra da tarefa em cima, com o **responsável** escrito sobre o início da barra |
+   | Subtarefas | linhas abaixo da tarefa, com a barra no tom claro da cor da tarefa |
+   | Dependências | elos em cotovelo ligando o fim de uma barra ao início da outra |
+
+   - As linhas são produzidas por `buildTimelineRows`; a escala por `buildTimelineScale`; as dependências visíveis por `buildVisibleLinks`.
+   - O período exibido na linha é o efetivo (`computeEffectiveRanges`): o prazo próprio da atividade unido ao dos descendentes.
+   - A cor pertence à tarefa: cada atividade tem a sua cor e a subtarefa usa o **tom claro** da tarefa.
+3. **Desenho**: `TimelineBoard` desenha a coluna de atividades e a linha do tempo em SVG, com cabeçalho de meses e semanas, grade vertical, linha da tarefa, barras e elos.
+4. **Interações** (eventos de ponteiro no SVG):
+   - arrastar a barra move a atividade (`applyMovePeriod`: a subárvore inteira desliza, preservando os intervalos internos);
+   - arrastar as bordas redimensiona a subtarefa (`applyResizePeriod`); a barra da tarefa é o resumo do conjunto e não tem punho de redimensionamento;
+   - arrastar o círculo branco sobre a barra até outra barra cria uma dependência FS (duplicidade e ciclo são recusados);
+   - clicar seleciona; dois cliques abrem o diálogo de edição; a seta ao lado do nome recolhe as subtarefas.
+5. **Mutação**: as alterações atualizam o estado local e enfileiram no autosave; a ordenação entre irmãs passa pelo diálogo (`applyMoveTask`).
+6. **Persistência**: `useAutosave` agrupa upserts/deletes de tarefas e dependências e grava no Supabase (ver abaixo).
+7. **Aparência**: parte concluída sólida e parte pendente translúcida, sempre na cor da linha; o dia atual é destacado pela linha `cg-today-line`.
+
+> A visualização de composição permanece no SVAR (`src/features/gantt/svar/`), em modo somente leitura.
 
 ### Salvamento automático (`useScheduleAutosave`)
 
@@ -115,7 +132,7 @@ O uso de **HashRouter** garante funcionamento no GitHub Pages sem regras de rees
    - grupo virtual `group:<projectId>` (tarefa resumo) por cronograma visível com atividades;
    - atividades com ID `<projectId>:<taskId>` e `parent` interno ou o grupo;
    - dependências apenas do próprio cronograma, com IDs prefixados;
-   - cores: o grupo (cronograma) usa a cor do vínculo na composição; as atividades usam a cor do seu grupo no cronograma de origem e, sem grupo, a cor do cronograma (CSS dinâmico);
+   - cores: o grupo virtual (cronograma) usa a cor do vínculo na composição; as atividades usam a cor da própria atividade e, sem cor, a cor do cronograma (CSS dinâmico);
    - cronogramas ocultos ou sem atividades ficam fora da linha do tempo; o intervalo é calculado automaticamente pelo SVAR (`autoScale`).
 4. **Interação**: `CompositionGantt` usa o SVAR com `readonly`; apenas `open-task` é ouvido para preservar expandir/recolher entre re-renderizações; zoom via API.
 5. **Configuração** (somente proprietário/editores da composição): reordenar, cor, ocultar/exibir, remover (bloqueado quando restam ≤ 2), adicionar cronogramas existentes, editar nome/descrição e compartilhar. Cada operação usa `withConfig` (estado “Salvando configuração...”, erro traduzido e recarga da composição para reverter estado otimista em caso de falha).
@@ -143,9 +160,10 @@ Detalhes completos de tabelas, funções, políticas e privilégios em [BANCO_DE
 
 ## Desempenho
 
-- **Code splitting por rota**: `SchedulePage` e `CompositionPage` (que carregam o SVAR e seu CSS) são `React.lazy`; o bundle inicial contém apenas login/dashboard e o núcleo React/Supabase/shadcn. O `AppShell` envolve o `Outlet` em `Suspense` com fallback local.
-- CSS do SVAR (`all.css`, ~162 kB) só é baixado nas telas de cronograma/composição.
-- Memoização do mapeamento para o SVAR (`useMemo` por `tasks`/`dependencies`/`collapsedIds`); adaptadores atualizam `handlersRef` em efeito para registrar eventos uma única vez.
+- **Code splitting por rota**: `SchedulePage` (quadro próprio) e `CompositionPage` (que carrega o SVAR e seu CSS) são `React.lazy`; o bundle inicial contém apenas login/dashboard e o núcleo React/Supabase/shadcn. O `AppShell` envolve o `Outlet` em `Suspense` com fallback local.
+- CSS do SVAR (`all.css`, ~162 kB) só é baixado na tela de composição; o editor usa apenas o CSS do quadro (`.cg-board*`).
+- Tema escuro em todo o sistema (`:root` e `.dark` com a mesma paleta azul-marinho do quadro); o `<html>` já nasce com a classe `dark`.
+- Memoização do quadro (`useMemo` por `tasks`/`collapsedIds`) e do mapeamento para o SVAR; adaptadores atualizam `handlersRef` em efeito para registrar eventos uma única vez.
 - Composição carrega dados dos cronogramas em paralelo; salvamento agrupado por debounce evita chamadas durante arrastar/redimensionar (eventos `inProgress` são ignorados).
 - Nenhuma dependência de Realtime; alterações de origem aparecem na próxima abertura/recarga.
 
@@ -153,4 +171,4 @@ Detalhes completos de tabelas, funções, políticas e privilégios em [BANCO_DE
 
 - Rótulos `aria-label`/`title` em botões icônicos, foco visível (ring) nos componentes shadcn, textos alternativos e `role="status"` em indicadores de salvamento/carregamento.
 - Layout responsivo: grids do dashboard em 1/2/3 colunas; página de composição em duas colunas a partir de `xl` (painel vai para baixo em telas menores); cabeçalhos e toolbars com quebra de linha; diálogos com largura máxima e rolagem vertical (`max-h-[calc(100svh-2rem)] overflow-y-auto`).
-- O SVAR é usado em modo compacto nativo quando o espaço é reduzido e possui rolagem própria na linha do tempo.
+- O quadro tem rolagem própria (a coluna de atividades fica fixa à esquerda enquanto a linha do tempo rola); a composição usa o modo compacto nativo do SVAR.
