@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { applySvarTaskPatch, buildColorStyle, buildSvarLinks, buildSvarTasks } from '../src/features/gantt/svar/mapping'
 import { buildCompositionDataset, groupNodeId, taskNodeId } from '../src/features/gantt/svar/compositionMapping'
+import { BASE_COLUMNS, COMPOSITION_COLUMNS, buildScheduleColumns, hasFlexibleColumnLast } from '../src/features/gantt/svar/columns'
 import { applyIndentTask, applyMoveTask, applyReparentTask, collectSubtreeIds, computeEffectiveRanges, listParentCandidates, nextPosition, planTaskDeletion, sortTasksParentsFirst } from '../src/domain/tasks'
 import { buildGroupLabels, countTasksByGroup, indexGroups, NEUTRAL_GROUP_COLOR, taskColor, withAlpha } from '../src/domain/groups'
 import { hasDependency, wouldCreateDependencyCycle } from '../src/domain/dependencies'
@@ -444,6 +445,32 @@ check('composição: grupos, namespace, visibilidade, cores, dependências inter
   assert.equal(ds2.tasks.find((t) => t.id === groupNodeId('A'))!.open, false)
   assert.equal(ds2.tasks.find((t) => t.id === taskNodeId('A', 'a1'))!.open, false)
   assert.equal(ds2.tasks.find((t) => t.id === groupNodeId('B'))!.open, true)
+})
+
+// ---------- Grade (colunas do SVAR) ----------
+check('grade: a coluna flexível é sempre a última', () => {
+  // O SVAR entrega toda a largura em sobra para a coluna com flexgrow. Se ela
+  // não for a última, as bordas das colunas à direita dela não acompanham o
+  // arraste (a coluna flexível cresce no lugar e leva a borda junto).
+  assert.ok(hasFlexibleColumnLast(BASE_COLUMNS), 'BASE_COLUMNS deve ter a coluna flexível na última posição')
+  assert.ok(
+    hasFlexibleColumnLast(COMPOSITION_COLUMNS),
+    'COMPOSITION_COLUMNS deve ter a coluna flexível na última posição',
+  )
+  const schedule = buildScheduleColumns(new Map([['t1', 'Grupo A']]))
+  assert.ok(hasFlexibleColumnLast(schedule), 'a grade do editor deve ter a coluna flexível na última posição')
+  assert.equal(schedule[0].id, 'group')
+  assert.equal(schedule[schedule.length - 1].id, 'progress')
+  for (const column of schedule.slice(0, -1)) {
+    assert.equal(
+      Boolean(column.flexgrow),
+      false,
+      'somente a última coluna pode ser flexível, mas ' + column.id + ' é flexível',
+    )
+  }
+  const getter = schedule[0].getter as unknown as (row: { id: string }) => string
+  assert.equal(getter({ id: 't1' }), 'Grupo A', 'a coluna Grupo resolve o rótulo pelo id da linha')
+  assert.equal(getter({ id: 't9' }), '', 'a coluna Grupo devolve texto vazio para linha sem grupo')
 })
 
 console.log('Todos os ' + passed + ' grupos de testes de domínio passaram.')

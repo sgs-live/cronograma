@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef } from 'react'
-import { Gantt, Willow, type IApi, type IColumnConfig, type ILink, type ITask } from '@svar-ui/react-gantt'
+import { Gantt, Willow, type IApi, type ILink, type ITask } from '@svar-ui/react-gantt'
 import '@svar-ui/react-gantt/all.css'
 import { formatISODate, todayISO } from '@/lib/dates'
+import { COMPOSITION_COLUMNS } from './columns'
 
 export interface CompositionGanttProps {
   tasks: ITask[]
@@ -10,13 +11,6 @@ export interface CompositionGanttProps {
   onApiReady: (api: IApi | null) => void
   onOpenChange: (nodeId: string, open: boolean) => void
 }
-
-const COLUMNS: IColumnConfig[] = [
-  { id: 'text', header: 'Atividade', flexgrow: 1, width: 260 },
-  { id: 'start', header: 'Início', width: 104, align: 'center' },
-  { id: 'end', header: 'Término', width: 104, align: 'center' },
-  { id: 'progress', header: '%', width: 52, align: 'center' },
-]
 
 const SCALES = [
   { unit: 'year', step: 1, format: '%Y' },
@@ -57,7 +51,7 @@ export function CompositionGantt({ tasks, links, colorStyle, onApiReady, onOpenC
         <Gantt
           tasks={tasks}
           links={links}
-          columns={COLUMNS}
+          columns={COMPOSITION_COLUMNS}
           scales={SCALES}
           readonly
           durationUnit="day"

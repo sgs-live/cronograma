@@ -4,6 +4,7 @@ import '@svar-ui/react-gantt/all.css'
 import { buildGroupLabels, indexGroups } from '@/domain/groups'
 import { formatISODate, todayISO } from '@/lib/dates'
 import type { DependencyRow, GroupRow, TaskRow } from '@/types/domain'
+import { buildScheduleColumns } from './columns'
 import { buildColorStyle, buildSvarLinks, buildSvarTasks } from './mapping'
 
 export interface MoveTaskPayload {
@@ -41,13 +42,6 @@ export interface GanttAdapterProps {
   /** Retorna mensagem de erro se a dependência for inválida; null se permitida. */
   validateNewLink: (sourceId: string, targetId: string) => string | null
 }
-
-const BASE_COLUMNS: IColumnConfig[] = [
-  { id: 'text', header: 'Atividade', flexgrow: 1, width: 240, editor: 'text' },
-  { id: 'start', header: 'Início', width: 104, align: 'center', editor: 'datepicker' },
-  { id: 'end', header: 'Término', width: 104, align: 'center', editor: 'datepicker' },
-  { id: 'progress', header: '%', width: 52, align: 'center' },
-]
 
 const SCALES = [
   { unit: 'year', step: 1, format: '%Y' },
@@ -162,10 +156,7 @@ export function GanttAdapter(props: GanttAdapterProps) {
   // A grade do SVAR descarta o campo "data" da tarefa; a coluna "Grupo" consulta o rotulo pelo id da linha.
   const groupLabels = useMemo(() => buildGroupLabels(props.tasks, groupsIndex), [props.tasks, groupsIndex])
   const columns = useMemo<IColumnConfig[]>(
-    () => [
-      { id: 'group', header: 'Grupo', width: 170, getter: (row) => groupLabels.get(String(row.id)) ?? '' },
-      ...BASE_COLUMNS,
-    ],
+    () => buildScheduleColumns(groupLabels),
     [groupLabels],
   )
 
