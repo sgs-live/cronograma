@@ -1,6 +1,18 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowRight, CircleAlert, FolderPlus, Layers, LoaderCircle, Plus, Share2, Trash2, Users } from 'lucide-react'
+import {
+  ArrowRight,
+  CircleAlert,
+  Copy,
+  FolderPlus,
+  Layers,
+  LoaderCircle,
+  Plus,
+  Search,
+  Share2,
+  Trash2,
+  Users,
+} from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -13,15 +25,25 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
 import { useAuth } from '@/features/auth/auth-context'
-import { createProject, deleteProject, listProjects, listSharedProjectIds } from '@/services/projects'
-import type { ProjectRole, ProjectWithOwner } from '@/types/domain'
 import { ProjectFormDialog } from '@/features/schedules/components/ProjectFormDialog'
+import { ShareDialog } from '@/features/schedules/components/ShareDialog'
+import { formatDateTimeBR } from '@/lib/dates'
+import { createProject, deleteProject, duplicateProject, listProjects, listSharedProjectIds } from '@/services/projects'
+import type { ProjectRole, ProjectWithOwner } from '@/types/domain'
 
 const ROLE_BADGE: Record<ProjectRole, { label: string; variant: 'default' | 'secondary' | 'outline' }> = {
   owner: { label: 'Proprietário', variant: 'default' },
   editor: { label: 'Editor autorizado', variant: 'secondary' },
   viewer: { label: 'Visualização', variant: 'outline' },
+}
+
+function normalizeSearchText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
 }
 
 interface ProjectSectionProps {
@@ -32,10 +54,25 @@ interface ProjectSectionProps {
   role: ProjectRole
   emptyText: string
   currentUserId: string
+  duplicatingId: string | null
+  onDuplicate: (project: ProjectWithOwner) => void
   onDelete: (project: ProjectWithOwner) => void
+  onShare: (project: ProjectWithOwner) => void
 }
 
-function ProjectSection({ title, description, icon: Icon, projects, role, emptyText, currentUserId, onDelete }: ProjectSectionProps) {
+function ProjectSection({
+  title,
+  description,
+  icon: Icon,
+  projects,
+  role,
+  emptyText,
+  currentUserId,
+  duplicatingId,
+  onDuplicate,
+  onDelete,
+  onShare,
+}: ProjectSectionProps) {
   return (
     <section className="space-y-3">
       <div className="flex items-start gap-2">
@@ -53,10 +90,11 @@ function ProjectSection({ title, description, icon: Icon, projects, role, emptyT
       {projects.length === 0 ? (
         <p className="rounded-xl border border-dashed px-4 py-5 text-sm text-muted-foreground">{emptyText}</p>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {projects.map((project) => {
             const badge = ROLE_BADGE[role]
             const isOwner = project.owner_id === currentUserId
+            const isDuplicating = duplicatingId === project.id
             return (
               <Card key={project.id} className="bg-background">
                 <CardHeader>
@@ -70,11 +108,45 @@ function ProjectSection({ title, description, icon: Icon, projects, role, emptyT
                     {project.description || 'Sem descrição.'}
                   </CardDescription>
                 </CardHeader>
-                <CardContent className="flex items-center justify-between gap-2">
-                  <span className="truncate text-xs text-muted-foreground" title={project.owner?.email ?? undefined}>
-                    Proprietário: {project.owner?.display_name ?? '—'}
-                  </span>
-                  <div className="flex shrink-0 items-center gap-1">
+                <CardContent className="flex items-end justify-between gap-2">
+                  <div className="min-w-0 space-y-0.5">
+                    <p className="truncate text-xs text-muted-foreground" title={project.owner?.email ?? undefined}>
+                      Proprietário: {project.owner?.display_name ?? '—'}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">
+                      Atualizado em {formatDateTimeBR(project.updated_at)}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-0.5">
+                    {isOwner ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        className="text-muted-foreground"
+                        aria-label={'Compartilhar cronograma ' + project.name}
+                        title="Compartilhar / permissões"
+                        onClick={() => onShare(project)}
+                      >
+                        <Share2 aria-hidden="true" />
+                      </Button>
+                    ) : null}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      className="text-muted-foreground"
+                      aria-label={'Duplicar cronograma ' + project.name}
+                      title="Duplicar (cria uma cópia sua, editável)"
+                      onClick={() => onDuplicate(project)}
+                      disabled={duplicatingId !== null}
+                    >
+                      {isDuplicating ? (
+                        <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Copy aria-hidden="true" />
+                      )}
+                    </Button>
                     {isOwner ? (
                       <Button
                         type="button"
@@ -89,7 +161,7 @@ function ProjectSection({ title, description, icon: Icon, projects, role, emptyT
                       </Button>
                     ) : null}
                     <Button size="sm" variant="outline" render={<Link to={'/projects/' + project.id} />}>
-                      Abrir
+                      {role === 'viewer' ? 'Visualizar' : 'Abrir'}
                       <ArrowRight aria-hidden="true" />
                     </Button>
                   </div>
@@ -112,10 +184,14 @@ export function DashboardPage() {
   const [sharedIds, setSharedIds] = useState<Set<string>>(new Set())
   const [isLoading, setIsLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [search, setSearch] = useState('')
   const [createOpen, setCreateOpen] = useState(false)
+  const [shareProject, setShareProject] = useState<ProjectWithOwner | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<ProjectWithOwner | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [duplicatingId, setDuplicatingId] = useState<string | null>(null)
 
   const reload = async () => {
     const [list, shared] = await Promise.all([listProjects(), listSharedProjectIds(userId)])
@@ -143,6 +219,41 @@ export function DashboardPage() {
     }
   }, [userId])
 
+  const query = search.trim()
+  const normalizedQuery = normalizeSearchText(query)
+  const matchesSearch = (project: ProjectWithOwner) => {
+    if (!normalizedQuery) return true
+    const haystack = [project.name, project.description, project.owner?.display_name ?? '', project.owner?.email ?? '']
+    return haystack.some((field) => field && normalizeSearchText(field).includes(normalizedQuery))
+  }
+
+  const mine = projects.filter((project) => project.owner_id === userId)
+  const sharedWithMe = projects.filter((project) => project.owner_id !== userId && sharedIds.has(project.id))
+  const others = projects.filter((project) => project.owner_id !== userId && !sharedIds.has(project.id))
+
+  const mineFiltered = mine.filter(matchesSearch)
+  const sharedFiltered = sharedWithMe.filter(matchesSearch)
+  const othersFiltered = others.filter(matchesSearch)
+
+  const isEmpty = !isLoading && projects.length === 0
+  const hasFilteredResults = mineFiltered.length + sharedFiltered.length + othersFiltered.length > 0
+  const noSearchResults = !isLoading && projects.length > 0 && query.length > 0 && !hasFilteredResults
+  const searchEmptyText = 'Nenhum cronograma nesta seção corresponde à busca.'
+
+  async function handleDuplicate(project: ProjectWithOwner) {
+    setActionError(null)
+    setDuplicatingId(project.id)
+    try {
+      const newId = await duplicateProject(project.id)
+      await reload().catch(() => undefined)
+      navigate('/projects/' + newId)
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Não foi possível duplicar o cronograma.')
+    } finally {
+      setDuplicatingId(null)
+    }
+  }
+
   async function handleConfirmDelete() {
     if (!deleteTarget) return
     setDeleteError(null)
@@ -159,25 +270,36 @@ export function DashboardPage() {
     }
   }
 
-  const mine = projects.filter((project) => project.owner_id === userId)
-  const sharedWithMe = projects.filter((project) => project.owner_id !== userId && sharedIds.has(project.id))
-  const others = projects.filter((project) => project.owner_id !== userId && !sharedIds.has(project.id))
-  const isEmpty = !isLoading && projects.length === 0
-
   return (
     <div className="space-y-8">
-      <section className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <section className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div className="space-y-1">
           <h1 className="font-heading text-2xl font-semibold tracking-tight">Cronogramas</h1>
           <p className="max-w-2xl text-sm text-muted-foreground">
-            Crie e organize cronogramas Gantt. Todos os usuários autenticados podem visualizar; a edição é restrita ao
-            proprietário e aos editores autorizados.
+            Crie e organize cronogramas Gantt. Todos os usuários autenticados podem visualizar e duplicar; a edição do
+            original é restrita ao proprietário e aos editores autorizados.
           </p>
         </div>
-        <Button size="lg" onClick={() => setCreateOpen(true)}>
-          <Plus aria-hidden="true" />
-          Novo cronograma
-        </Button>
+        <div className="flex w-full flex-col gap-2 sm:flex-row lg:w-auto">
+          <div className="relative w-full sm:w-72">
+            <Search
+              className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <Input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Buscar por nome, descrição ou proprietário"
+              className="h-9 pl-8"
+              aria-label="Buscar cronogramas"
+              disabled={isLoading || isEmpty}
+            />
+          </div>
+          <Button size="lg" onClick={() => setCreateOpen(true)}>
+            <Plus aria-hidden="true" />
+            Novo cronograma
+          </Button>
+        </div>
       </section>
 
       {loadError ? (
@@ -185,6 +307,23 @@ export function DashboardPage() {
           <CircleAlert aria-hidden="true" />
           <AlertTitle>Erro ao carregar</AlertTitle>
           <AlertDescription>{loadError}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      {actionError ? (
+        <Alert variant="destructive">
+          <CircleAlert aria-hidden="true" />
+          <AlertTitle>Ação não concluída</AlertTitle>
+          <AlertDescription className="flex items-start justify-between gap-3">
+            <span>{actionError}</span>
+            <button
+              type="button"
+              onClick={() => setActionError(null)}
+              className="shrink-0 text-xs font-medium underline underline-offset-4"
+            >
+              Fechar
+            </button>
+          </AlertDescription>
         </Alert>
       ) : null}
 
@@ -210,16 +349,34 @@ export function DashboardPage() {
             </Button>
           </CardHeader>
         </Card>
+      ) : noSearchResults ? (
+        <Card className="bg-background">
+          <CardHeader className="items-center py-8 text-center">
+            <div className="mb-2 inline-flex size-12 items-center justify-center rounded-full bg-muted text-foreground">
+              <Search className="size-5" aria-hidden="true" />
+            </div>
+            <CardTitle>Nenhum cronograma encontrado</CardTitle>
+            <CardDescription className="max-w-md text-center leading-relaxed">
+              Nenhum resultado para “{query}”. Tente outro nome, descrição ou proprietário.
+            </CardDescription>
+            <Button variant="outline" className="mt-3" onClick={() => setSearch('')}>
+              Limpar busca
+            </Button>
+          </CardHeader>
+        </Card>
       ) : (
         <div className="space-y-8">
           <ProjectSection
             title="Meus cronogramas"
-            description="Cronogramas criados por você — você pode editar, compartilhar e excluir."
+            description="Cronogramas criados por você — você pode editar, compartilhar, duplicar e excluir."
             icon={Layers}
-            projects={mine}
+            projects={mineFiltered}
             role="owner"
-            emptyText="Você ainda não criou nenhum cronograma."
+            emptyText={query ? searchEmptyText : 'Você ainda não criou nenhum cronograma.'}
             currentUserId={userId}
+            duplicatingId={duplicatingId}
+            onDuplicate={(project) => void handleDuplicate(project)}
+            onShare={(project) => setShareProject(project)}
             onDelete={(project) => {
               setDeleteError(null)
               setDeleteTarget(project)
@@ -229,20 +386,26 @@ export function DashboardPage() {
             title="Compartilhados comigo"
             description="Cronogramas de outros usuários em que você foi autorizado a editar."
             icon={Share2}
-            projects={sharedWithMe}
+            projects={sharedFiltered}
             role="editor"
-            emptyText="Nenhum cronograma foi compartilhado com você para edição."
+            emptyText={query ? searchEmptyText : 'Nenhum cronograma foi compartilhado com você para edição.'}
             currentUserId={userId}
+            duplicatingId={duplicatingId}
+            onDuplicate={(project) => void handleDuplicate(project)}
+            onShare={() => undefined}
             onDelete={() => undefined}
           />
           <ProjectSection
             title="Demais cronogramas disponíveis"
-            description="Cronogramas de outros usuários disponíveis para visualização (somente leitura)."
+            description="Cronogramas de outros usuários disponíveis para visualização e duplicação (somente leitura no original)."
             icon={Users}
-            projects={others}
+            projects={othersFiltered}
             role="viewer"
-            emptyText="Nenhum outro cronograma disponível para visualização."
+            emptyText={query ? searchEmptyText : 'Nenhum outro cronograma disponível para visualização.'}
             currentUserId={userId}
+            duplicatingId={duplicatingId}
+            onDuplicate={(project) => void handleDuplicate(project)}
+            onShare={() => undefined}
             onDelete={() => undefined}
           />
         </div>
@@ -267,6 +430,8 @@ export function DashboardPage() {
           onClose={() => setCreateOpen(false)}
         />
       ) : null}
+
+      {shareProject ? <ShareDialog project={shareProject} onClose={() => setShareProject(null)} /> : null}
 
       {deleteTarget ? (
         <Dialog

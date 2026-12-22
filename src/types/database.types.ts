@@ -411,6 +411,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      duplicate_project: { Args: { p_project_id: string }; Returns: string }
       grant_composition_editor: {
         Args: { p_composition_id: string; p_email: string }
         Returns: Json

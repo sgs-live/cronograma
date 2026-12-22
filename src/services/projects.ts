@@ -97,3 +97,27 @@ export async function fetchProjectRole(projectId: string, userId: string, ownerI
   if (error) throw error
   return data ? 'editor' : 'viewer'
 }
+
+export function translateProjectError(err: unknown): string {
+  const message =
+    typeof err === 'object' && err !== null && 'message' in err && typeof (err as { message: unknown }).message === 'string'
+      ? (err as { message: string }).message
+      : ''
+  if (message.includes('project_not_found')) return 'Cronograma não encontrado. Ele pode ter sido excluído.'
+  if (message.includes('not_authenticated')) return 'Sessão expirada. Entre novamente.'
+  if (message.toLowerCase().includes('row-level security')) {
+    return 'Você não tem permissão para realizar esta operação.'
+  }
+  return 'Não foi possível concluir a operação. Verifique sua conexão e tente novamente.'
+}
+
+/**
+ * Duplica um cronograma (metadados, tarefas, hierarquia e dependências) em uma
+ * operação atômica no banco. A cópia pertence ao usuário autenticado e não herda editores.
+ */
+export async function duplicateProject(projectId: string): Promise<string> {
+  const { data, error } = await supabase.rpc('duplicate_project', { p_project_id: projectId })
+  if (error) throw new Error(translateProjectError(error))
+  if (!data) throw new Error('Não foi possível duplicar o cronograma.')
+  return data
+}

@@ -2,7 +2,7 @@
 
 SPA para criação, edição, visualização, compartilhamento e composição de cronogramas no formato Gantt.
 
-**Status:** Fase 3 (Editor Gantt) — dashboard de cronogramas, editor/visualizador Gantt com SVAR, tarefas hierárquicas, marcos, dependências, compartilhamento e salvamento automático.
+**Status:** Fase 4 (Dashboard) — listagem com busca e papéis, duplicação de cronogramas, compartilhamento pelo card e gerenciamento dos próprios projetos, além do editor Gantt da Fase 3. Composições na próxima fase.
 
 - Produção: https://sgs-live.github.io/cronograma/
 - Repositório: https://github.com/sgs-live/cronograma
@@ -75,6 +75,16 @@ Matriz de permissões aplicada: todos os autenticados visualizam cronogramas e c
 - **Compartilhamento** (`ShareDialog`): o proprietário concede/revoga edição por e-mail via RPCs; o editor vê apenas as próprias autorizações (política RLS adicional em `supabase/migrations/20261222000002_editors_select_own.sql`).
 - **Datas**: o banco armazena datas inclusivas (`YYYY-MM-DD`); a conversão para o SVAR (fim exclusivo, `inclusiveEnd`) fica centralizada em `src/features/gantt/svar/mapping.ts` e `src/lib/dates.ts`.
 - **Testes**: RLS/RPC com 64 casos (`supabase/tests/phase2_rls_test.sql`); lógica de domínio do Gantt (datas, movimentação, indentação, ciclos) validada com script temporário `tsx`.
+
+## Dashboard (Fase 4)
+
+- **Organização**: “Meus cronogramas” (proprietário), “Compartilhados comigo” (editor autorizado) e “Demais cronogramas disponíveis” (visualização), com proprietário, papel, data de atualização e contadores.
+- **Busca** por nome, descrição ou proprietário (sem diferenciar maiúsculas/minúsculas ou acentos).
+- **Duplicação** disponível para qualquer cronograma visível: chama a RPC atômica `gantt.duplicate_project`, que copia metadados, tarefas, hierarquia e dependências para um novo cronograma de propriedade de quem duplicou (sem herdar editores) e abre a cópia em seguida.
+- **Gerenciamento dos próprios projetos**: criar, compartilhar (diálogo de editores direto no card), duplicar e excluir (com confirmação).
+- **Ações conforme o papel**: proprietário e editor abrem em modo de edição; os demais abrem em modo de visualização (“Visualizar”).
+- Migração: `supabase/migrations/20261222000003_duplicate_project.sql` (função `SECURITY DEFINER`, execução apenas para `authenticated`).
+- Testes: `supabase/tests/phase4_duplicate_project_test.sql` (17 casos em transação revertida).
 
 ## Estrutura
 
