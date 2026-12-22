@@ -10,7 +10,7 @@ Registro cronológico das decisões, entregas, commits, migrações e verificaç
 | 4 | Dashboard: busca, duplicação e gerenciamento | `8e5e8e7` | `51023206195` ✓ | `…0003_duplicate_project` | 17 casos novos |
 | 5 | Composições | `45633cc` | `51026727643` ✓ | `…0004_create_composition` | 23 casos novos |
 | 6 | Acabamento, testes permanentes e documentação | `608f7ce` | `51028518462` | — | 104 casos reexecutados |
-| 7 | Grupos como entidades e cor por progresso | pendente | — | `…0006_add_task_groups` | — |
+| 7 | Grupos como entidades e cor por progresso | `57c623a` | `51107412858` ✓ | `…0006_add_task_groups` + `…0007_fix_group_unlink` | — |
 
 ## Diagnóstico inicial (antes da Fase 1, somente leitura)
 
@@ -118,6 +118,8 @@ Registro cronológico das decisões, entregas, commits, migrações e verificaç
 - `src/domain/groups.ts` (regras de cor puras), `src/services/groups.ts` (CRUD), `GroupsDialog` (painel de grupos no editor), `TaskDialog` com seletor de grupo e sem cor por atividade, composição usando a cor do grupo de origem.
 - Migração aplicada pela API de gerenciamento do Supabase — o `supabase db push` é bloqueado pelo histórico de migrações compartilhado do projeto — e registrada com `supabase migration repair --status applied`.
 - Testes de domínio: 15 grupos (`npm test`), lint e build passando.
+
+**Verificação:** commit `57c623a`; deploy `51107412858` com sucesso; site 200 servindo o bundle novo (`index-QtH1TyvT.js`). Aviso não bloqueante de Node 20 nas actions (já registrado no README).
 
 ## Estado final
 
