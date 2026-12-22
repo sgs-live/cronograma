@@ -1,0 +1,84 @@
+import { Link, Outlet, useNavigate } from 'react-router-dom'
+import { ChevronDown, LogOut } from 'lucide-react'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { BrandMark } from '@/components/brand/BrandMark'
+import { useAuth } from '@/features/auth/auth-context'
+
+function getDisplayName(user: { email?: string | null; user_metadata?: Record<string, unknown> } | null): string {
+  if (!user) return 'Usuário'
+  const metadata = user.user_metadata ?? {}
+  const fullName = metadata.full_name ?? metadata.name
+  if (typeof fullName === 'string' && fullName.trim()) return fullName.trim()
+  return user.email ?? 'Usuário'
+}
+
+function getInitials(name: string): string {
+  const parts = name
+    .split(/[\s@._-]+/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+  if (parts.length === 0) return '?'
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
+}
+
+export function AppShell() {
+  const { user, signOut } = useAuth()
+  const navigate = useNavigate()
+  const displayName = getDisplayName(user)
+  const email = user?.email ?? ''
+
+  async function handleSignOut() {
+    await signOut()
+    navigate('/login', { replace: true })
+  }
+
+  return (
+    <div className="flex min-h-svh flex-col bg-muted/30">
+      <header className="sticky top-0 z-20 border-b bg-background/90 backdrop-blur">
+        <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
+          <Link to="/" className="flex items-center gap-2.5 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+            <BrandMark className="size-8" />
+            <span className="font-heading text-sm font-semibold tracking-tight">Cronograma</span>
+          </Link>
+
+          <DropdownMenu>
+            <DropdownMenuTrigger className="inline-flex items-center gap-2 rounded-lg px-1.5 py-1 text-sm outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50">
+              <span
+                className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary"
+                aria-hidden="true"
+              >
+                {getInitials(displayName)}
+              </span>
+              <span className="hidden max-w-40 truncate text-left font-medium sm:block">{displayName}</span>
+              <ChevronDown className="size-4 text-muted-foreground" aria-hidden="true" />
+              <span className="sr-only">Abrir menu do usuário</span>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-60">
+              <DropdownMenuLabel className="font-normal">
+                <span className="block truncate text-sm font-medium text-foreground">{displayName}</span>
+                <span className="block truncate text-xs text-muted-foreground">{email}</span>
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={handleSignOut} className="cursor-pointer">
+                <LogOut aria-hidden="true" />
+                Sair
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </header>
+
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">
+        <Outlet />
+      </main>
+    </div>
+  )
+}
