@@ -30,9 +30,9 @@ function getInitials(name: string): string {
 }
 
 export function AppShell() {
-  const { user, signOut } = useAuth()
+  const { user, profile, signOut } = useAuth()
   const navigate = useNavigate()
-  const displayName = getDisplayName(user)
+  const displayName = profile?.display_name?.trim() || getDisplayName(user)
   const email = user?.email ?? ''
 
   async function handleSignOut() {

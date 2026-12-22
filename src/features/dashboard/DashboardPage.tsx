@@ -1,12 +1,33 @@
-import { CalendarRange, Layers, Rocket, Share2, Users } from 'lucide-react'
+import { CalendarRange, Layers, Rocket, Share2, ShieldCheck, Users } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { useAuth } from '@/features/auth/auth-context'
 
+const implementedInPhase2 = [
+  {
+    icon: ShieldCheck,
+    title: 'RLS e permissões no banco',
+    description:
+      'Todas as tabelas do schema gantt têm Row Level Security: visualização para autenticados, escrita apenas para proprietário ou editores autorizados.',
+  },
+  {
+    icon: Users,
+    title: 'Editores por e-mail',
+    description:
+      'Funções no banco validam o e-mail no Supabase Auth, concedem edição e registram revogação — somente o proprietário administra.',
+  },
+  {
+    icon: Share2,
+    title: 'Perfis dos usuários',
+    description:
+      'Perfis vinculados ao Supabase Auth foram criados e preenchidos para os usuários existentes; o nome de exibição já aparece na plataforma.',
+  },
+]
+
 const upcomingModules = [
   {
     icon: CalendarRange,
-    title: 'Cronogramas',
+    title: 'Editor Gantt',
     description: 'Criação e edição de cronogramas com tarefas hierárquicas, marcos, dependências e salvamento automático.',
   },
   {
@@ -17,15 +38,23 @@ const upcomingModules = [
   {
     icon: Users,
     title: 'Compartilhamento',
-    description: 'Autorização de edição por e-mail, concedida e revogada exclusivamente pelo proprietário.',
+    description: 'Interface para conceder e revogar editores por e-mail, usando as funções seguras já disponíveis no banco.',
   },
 ]
 
 export function DashboardPage() {
-  const { user } = useAuth()
+  const { user, profile } = useAuth()
   const metadata = user?.user_metadata ?? {}
-  const fullName = typeof metadata.full_name === 'string' ? metadata.full_name : typeof metadata.name === 'string' ? metadata.name : null
-  const firstName = (fullName ?? user?.email ?? '').split(/[\s@]/)[0]
+  const metadataName =
+    typeof metadata.full_name === 'string'
+      ? metadata.full_name
+      : typeof metadata.name === 'string'
+        ? metadata.name
+        : typeof metadata.nome === 'string'
+          ? metadata.nome
+          : null
+  const displayName = profile?.display_name?.trim() || metadataName || user?.email || ''
+  const firstName = displayName.split(/[\s@]/)[0]
 
   return (
     <div className="space-y-8">
@@ -33,13 +62,13 @@ export function DashboardPage() {
         <div className="space-y-1">
           <Badge variant="secondary" className="mb-1 gap-1">
             <Rocket aria-hidden="true" />
-            Fase 1 — Infraestrutura
+            Fase 2 — Autenticação e permissões
           </Badge>
           <h1 className="font-heading text-2xl font-semibold tracking-tight">
             {firstName ? 'Olá, ' + firstName + '!' : 'Bem-vindo(a)!'}
           </h1>
           <p className="text-sm text-muted-foreground">
-            A base da plataforma está no ar: autenticação, banco de dados e publicação contínua configurados.
+            Login, perfis, políticas RLS e autorização de editores por e-mail estão configurados no banco.
           </p>
         </div>
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -51,9 +80,28 @@ export function DashboardPage() {
       </section>
 
       <section>
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="font-heading text-sm font-semibold tracking-tight text-muted-foreground uppercase">Próximos módulos</h2>
+        <h2 className="mb-3 font-heading text-sm font-semibold tracking-tight text-muted-foreground uppercase">
+          Concluído nesta fase
+        </h2>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {implementedInPhase2.map(({ icon: Icon, title, description }) => (
+            <Card key={title} className="bg-background">
+              <CardHeader>
+                <div className="mb-2 inline-flex size-9 items-center justify-center rounded-lg bg-muted text-foreground">
+                  <Icon className="size-4" aria-hidden="true" />
+                </div>
+                <CardTitle>{title}</CardTitle>
+                <CardDescription className="leading-relaxed">{description}</CardDescription>
+              </CardHeader>
+            </Card>
+          ))}
         </div>
+      </section>
+
+      <section>
+        <h2 className="mb-3 font-heading text-sm font-semibold tracking-tight text-muted-foreground uppercase">
+          Próximos módulos
+        </h2>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {upcomingModules.map(({ icon: Icon, title, description }) => (
             <Card key={title} className="bg-background">
@@ -70,7 +118,7 @@ export function DashboardPage() {
                 <CardDescription className="leading-relaxed">{description}</CardDescription>
               </CardHeader>
               <CardContent className="text-xs text-muted-foreground">
-                As telas de gerenciamento serão liberadas nas próximas fases do desenvolvimento.
+                Será liberado nas próximas fases do desenvolvimento.
               </CardContent>
             </Card>
           ))}

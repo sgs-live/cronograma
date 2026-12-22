@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react'
 import type { Session, User } from '@supabase/supabase-js'
+import type { Profile } from '@/types/domain'
 
 export interface AuthResult {
   error: string | null
@@ -8,6 +9,7 @@ export interface AuthResult {
 export interface AuthContextValue {
   session: Session | null
   user: User | null
+  profile: Profile | null
   isLoading: boolean
   isRecovery: boolean
   signIn: (email: string, password: string) => Promise<AuthResult>

@@ -2,7 +2,7 @@
 
 SPA para criação, edição, visualização, compartilhamento e composição de cronogramas no formato Gantt.
 
-**Status:** Fase 1 (Infraestrutura) — projeto base, autenticação e publicação contínua configurados.
+**Status:** Fase 2 (Autenticação e permissões) — login, perfis, RLS e autorização de editores por e-mail implementados no banco. Editor Gantt na próxima fase.
 
 - Produção: https://sgs-live.github.io/cronograma/
 - Repositório: https://github.com/sgs-live/cronograma
@@ -53,6 +53,19 @@ Localmente, use `.env.local` (não versionado). No GitHub Actions, as duas prime
   - Site URL: `https://sgs-live.github.io/cronograma/`
   - Redirect URLs: `https://sgs-live.github.io/cronograma/**`, `http://localhost:5173/**`
 
+## Banco de dados (Supabase)
+
+- Schema dedicado `gantt`, exposto na API do Supabase (`db_schema` inclui `gantt`).
+- Tabelas: `profiles`, `projects`, `tasks`, `dependencies`, `compositions`, `composition_projects`, `project_editors`, `composition_editors`.
+- RLS habilitado em todas as tabelas (24 políticas); privilégios mínimos para `authenticated`; `anon` sem acesso ao schema.
+- Funções RPC (`SECURITY DEFINER`): `grant_project_editor`, `revoke_project_editor`, `list_project_editors` e equivalentes `grant_composition_editor`, `revoke_composition_editor`, `list_composition_editors`.
+- Integridade no banco: datas consistentes, marcos com data única, hierarquia de tarefas sem ciclos, dependências sem ciclos e somente entre tarefas do mesmo cronograma, `owner_id` imutável, exclusão em cascata.
+- Migração: `supabase/migrations/20261222000001_init_gantt.sql`.
+- Testes de RLS/RPC: `supabase/tests/phase2_rls_test.sql` (63 casos executados em transação revertida; nenhum dado de teste persistido).
+- Tipos TypeScript gerados: `src/types/database.types.ts` (`supabase gen types typescript --project-id rdkvvigjmowtvhxqlrnp --schema gantt`).
+
+Matriz de permissões aplicada: todos os autenticados visualizam cronogramas e composições; escrita apenas para proprietário ou editor ativo; exclusão e gerenciamento de editores apenas pelo proprietário; editor de composição não recebe permissão sobre os cronogramas de origem.
+
 ## Estrutura
 
 ```
@@ -61,12 +74,14 @@ src/
 ├─ components/layout       AppShell, loader de tela cheia
 ├─ components/ui           componentes shadcn/ui
 ├─ features/auth           AuthProvider, guards e páginas de autenticação
-├─ features/dashboard      dashboard (módulos das próximas fases)
-├─ lib                     env.ts, supabase.ts (cliente único), utils.ts
-└─ router                  HashRouter e rotas
+├─ features/dashboard      dashboard
+├─ lib                     env.ts, supabase.ts (cliente único, schema gantt), utils.ts
+├─ router                  HashRouter e rotas
+├─ services                acesso a dados (profiles, ...)
+└─ types                   domain.ts e database.types.ts
 ```
 
-O restante da arquitetura planejada (`services/`, `domain/`, `features/schedules`, `features/compositions`, `features/permissions`, `features/gantt/svar`) será criado conforme as fases seguintes.
+O restante da arquitetura planejada (`domain/`, `features/schedules`, `features/compositions`, `features/permissions`, `features/gantt/svar`) será criado conforme as fases seguintes.
 
 ## Publicação
 
