@@ -38,6 +38,13 @@ export interface GrantEditorResult {
 
 export type DependencyType = 'FS' | 'SS' | 'FF' | 'SF'
 
+export type AnnotationRow = GanttTables['annotations']['Row']
+
+export interface AnnotationWithAuthor extends AnnotationRow {
+  /** Autor da anotação (usuário logado no momento da criação). */
+  author: Pick<Profile, 'id' | 'display_name'> | null
+}
+
 export type CompositionRow = GanttTables['compositions']['Row']
 export type CompositionProjectRow = GanttTables['composition_projects']['Row']
 

@@ -11,60 +11,8 @@ gantt.projects 1───N gantt.compositions        N───1 gantt.profiles 
 gantt.projects 1───N gantt.tasks               (project_id, on delete cascade)
 gantt.tasks   1───N gantt.tasks                (parent_id → (project_id, id), on delete cascade)
 gantt.projects 1───N gantt.dependencies        (predecessor_id/successor_id → tasks(project_id, id))
-gantt.projects N───N gantt.compositions        via gantt.composition_projects
-gantt.projects 1───N gantt.project_editors     N───1 gantt.profiles (user_id)
-gantt.compositions 1───N gantt.composition_editors N───1 gantt.profiles (user_id)
-```
-
-## Tabelas
-
-### `gantt.profiles`
-| Coluna | Tipo | Notas |
-|---|---|---|
-| id | uuid PK | FK → `auth.users(id) ON DELETE CASCADE` |
-| display_name | text not null | check `char_length ≤ 200`; nunca vazio na prática (fallback “Usuário”) |
-| email | text | minúsculo, sincronizado por gatilho |
-| created_at / updated_at | timestamptz | `updated_at` via gatilho `profiles_set_updated_at` |
-
-- Backfill: todos os usuários existentes de `auth.users` (104 no momento da implantação).
-- Gatilho `gantt_on_auth_user_change` em `auth.users` (AFTER INSERT OR UPDATE OF email): cria o perfil com nome a partir de `raw_user_meta_data` (`full_name` → `name` → `nome` → prefixo do e-mail → “Usuário”) e mantém o e-mail sincronizado.
-
-### `gantt.projects` (cronogramas)
-| Coluna | Tipo | Notas |
-|---|---|---|
-| id | uuid PK | `gen_random_uuid()` |
-| owner_id | uuid not null | FK → `gantt.profiles(id) ON DELETE CASCADE`; imutável (gatilho `projects_prevent_owner_change`) |
-| name | text not null | check `1 ≤ length(btrim(name)) ≤ 200` |
-| description | text not null default `''` | |
-| settings | jsonb not null default `'{}'` | configurações de apresentação futuras |
-| created_at / updated_at | timestamptz | `updated_at` via gatilho |
-
-- Índice: `projects_owner_id_idx (owner_id)`.
-- Triggers: `projects_set_updated_at`, `projects_prevent_owner_change`.
-
-### `gantt.tasks` (atividades, subtarefas e marcos)
-| Coluna | Tipo | Notas |
-|---|---|---|
-| id | uuid PK | |
-| project_id | uuid not null | FK → `projects(id) ON DELETE CASCADE` |
-| parent_id | uuid | FK composta `(project_id, parent_id) → tasks(project_id, id) ON DELETE CASCADE` (pai do mesmo cronograma) |
-| name | text not null | check `1 ≤ length(btrim(name)) ≤ 300` |
-| description | text not null default `''` | |
-| start_date / end_date | date | datas inclusivas (`YYYY-MM-DD`); `end_date IS NULL OR start_date IS NULL OR end_date ≥ start_date` |
-| progress | smallint not null default 0 | check 0–100 |
-| color | text | cor da atividade (`^#[0-9a-f]{6}# Banco de dados — schema `gantt`
-
-Projeto Supabase: `rdkvvigjmowtvhxqlrnp` (compartilhado com outros sistemas). Todos os objetos da plataforma ficam no schema dedicado **`gantt`**, exposto ao PostgREST (`db_schema = public, graphql_public, oraculo, knowledge_base, gantt`) e acessado pelo frontend com `db: { schema: 'gantt' }` (cabeçalho `Accept-Profile: gantt`).
-
-## Diagrama de relacionamentos
-
-```
-auth.users 1───1 gantt.profiles
-gantt.profiles 1───N gantt.projects            (owner_id, on delete cascade)
-gantt.projects 1───N gantt.compositions        N───1 gantt.profiles (owner_id)
-gantt.projects 1───N gantt.tasks               (project_id, on delete cascade)
-gantt.tasks   1───N gantt.tasks                (parent_id → (project_id, id), on delete cascade)
-gantt.projects 1───N gantt.dependencies        (predecessor_id/successor_id → tasks(project_id, id))
+gantt.tasks   1───N gantt.annotations          (task_id → tasks(id), on delete cascade)
+gantt.profiles 1───N gantt.annotations         (author_id → profiles(id), on delete cascade)
 gantt.projects N───N gantt.compositions        via gantt.composition_projects
 gantt.projects 1───N gantt.project_editors     N───1 gantt.profiles (user_id)
 gantt.compositions 1───N gantt.composition_editors N───1 gantt.profiles (user_id)
@@ -131,6 +79,19 @@ gantt.compositions 1───N gantt.composition_editors N───1 gantt.profi
 - Índices por `project_id`, `predecessor_id` e `successor_id`.
 - Gatilho `dependencies_prevent_cycle` (BEFORE INSERT/UPDATE de predecessor/successor/project): verifica com CTE recursiva se já existe caminho de `successor_id` até `predecessor_id`; rejeita `dependency_cycle` e `dependency_self_reference`. Também garante, via FK composta, que ambas as tarefas pertencem ao mesmo cronograma.
 
+### `gantt.annotations` (anotações das atividades)
+| Coluna | Tipo | Notas |
+|---|---|---|
+| id | uuid PK | |
+| task_id | uuid not null | FK → `tasks(id) ON DELETE CASCADE` |
+| author_id | uuid not null | FK → `profiles(id) ON DELETE CASCADE` (autor = usuário logado) |
+| body | text not null | check `1 ≤ length(btrim(body)) ≤ 2000` |
+| created_at / updated_at | timestamptz | `updated_at` via gatilho |
+
+- Índice `annotations_task_created_idx (task_id, created_at desc)` — a lista do modal vem da mais recente para a mais antiga.
+- Gatilho `annotations_set_updated_at` (BEFORE UPDATE).
+- Permissões: todos os autenticados leem; a criação exige `author_id = auth.uid()` e que o usuário seja editor do cronograma da atividade; **edição e exclusão são exclusivas do autor**.
+
 ### `gantt.compositions`
 | Coluna | Tipo | Notas |
 |---|---|---|
@@ -192,9 +153,9 @@ gantt.compositions 1───N gantt.composition_editors N───1 gantt.profi
 
 Todas as funções `SECURITY DEFINER` usam `set search_path = ''` com objetos totalmente qualificados. Privilégios: `REVOKE ALL` de `PUBLIC`/`anon`/`authenticated` e `GRANT EXECUTE` apenas das funções públicas necessárias a `authenticated` (e `service_role`); funções de gatilho e auxiliares internas não são executáveis por `PUBLIC` (`public_function_exec = 0`).
 
-## Row Level Security (30 políticas)
+## Row Level Security (34 políticas)
 
-RLS habilitado nas 8 tabelas.
+RLS habilitado nas 9 tabelas.
 
 | Tabela | SELECT | INSERT | UPDATE | DELETE |
 |---|---|---|---|---|
@@ -202,12 +163,13 @@ RLS habilitado nas 8 tabelas.
 | projects | authenticated (todos) | `owner_id = auth.uid()` | `is_project_editor(id)` (USING e WITH CHECK) | `owner_id = auth.uid()` |
 | tasks | authenticated | `is_project_editor(project_id)` | `is_project_editor(project_id)` | `is_project_editor(project_id)` |
 | dependencies | authenticated | `is_project_editor(project_id)` | `is_project_editor(project_id)` | `is_project_editor(project_id)` |
+| annotations | authenticated | autor = `auth.uid()` **e** `is_project_editor` do cronograma da atividade | somente o autor (`author_id = auth.uid()`) | somente o autor (`author_id = auth.uid()`) |
 | compositions | authenticated | `owner_id = auth.uid()` | `is_composition_editor(id)` | `owner_id = auth.uid()` |
 | composition_projects | authenticated | `is_composition_editor(composition_id)` | `is_composition_editor(composition_id)` | `is_composition_editor(composition_id)` |
 | project_editors | proprietário do cronograma **ou** o próprio usuário (`user_id = auth.uid()`) | — (somente RPC) | — (somente RPC) | — (somente RPC) |
 | composition_editors | proprietário da composição **ou** o próprio usuário | — (somente RPC) | — (somente RPC) | — (somente RPC) |
 
-Contagem por tabela: profiles 2, projects 4, tasks 4, dependencies 4, compositions 4, composition_projects 4, project_editors 2, composition_editors 2 = **26**.
+Contagem por tabela: profiles 2, projects 4, tasks 4, dependencies 4, annotations 4, compositions 4, composition_projects 4, project_editors 2, composition_editors 2 = **30**.
 
 ### Matriz de permissões (visão de produto)
 
@@ -229,7 +191,7 @@ Contagem por tabela: profiles 2, projects 4, tasks 4, dependencies 4, compositio
 ### Privilégios
 
 - `REVOKE ALL ON ALL TABLES IN SCHEMA gantt FROM public, anon, authenticated`.
-- `GRANT SELECT` em todas as tabelas para `authenticated`; `GRANT INSERT, UPDATE, DELETE` em `projects, tasks, dependencies, compositions, composition_projects`; `GRANT UPDATE (display_name)` em `profiles`; tabelas de editores somente `SELECT` (escrita via RPC).
+- `GRANT SELECT` em todas as tabelas para `authenticated`; `GRANT INSERT, UPDATE, DELETE` em `projects, tasks, dependencies, annotations, compositions, composition_projects`; `GRANT UPDATE (display_name)` em `profiles`; tabelas de editores somente `SELECT` (escrita via RPC).
 - `service_role`: `ALL` em tabelas e funções (administração; nunca usado no frontend).
 - `anon`: sem `USAGE` no schema e sem grants em tabelas/funções (bloqueado inclusive em RPCs).
 
@@ -250,6 +212,7 @@ Contagem por tabela: profiles 2, projects 4, tasks 4, dependencies 4, compositio
 | `20261222000007_fix_group_unlink.sql` | Correção de `clear_tasks_group_on_delete` (gatilho removido pela `…0009`). |
 | `20261222000008_gantt_board_views.sql` | Coluna `tasks.responsible_name` (responsável da atividade, texto livre) com check de tamanho; `tasks.color` deixa de ser legada e passa a ser a cor explícita da atividade, com check de formato hexadecimal e limpeza dos valores antigos; `duplicate_project` passa a copiar responsável e cor. |
 | `20261222000009_drop_task_groups.sql` | **Remoção do grupo**: fixa a cor de cada atividade (a tarefa raiz recebe a cor do grupo a que pertencia, as subtarefas recebem a cor da sua raiz), torna `tasks.color` obrigatória, remove as colunas `tasks.group_id` e `tasks.group_name`, remove a tabela `gantt.task_groups` com seus gatilhos e funções, e reescreve `duplicate_project` sem grupos. |
+| `20261223000001_add_annotations.sql` | Tabela `gantt.annotations` (anotações das atividades: autor, texto, data), índice por atividade+data, gatilho de `updated_at`, RLS (4 políticas — leitura por todos os autenticados, criação pelo autor que seja editor do cronograma, edição e exclusão só pelo autor) e privilégios. |
 
 As migrações foram aplicadas pela API de gerenciamento do Supabase (endpoint SQL) dentro de transações (`BEGIN … COMMIT`). O CLI está vinculado ao projeto (`supabase link --project-ref rdkvvigjmowtvhxqlrnp`), mas `supabase db push` não funciona neste projeto compartilhado: o histórico de migrações do banco contém as versões de outros sistemas, que não existem no diretório local, e o CLI aborta com “Remote migration versions not found in local migrations directory”. Procedimento em uso: registrar as versões já aplicadas com `supabase migration repair --status applied <versões>` e aplicar a nova migração pela API de gerenciamento com o token do CLI; ao final, registrar também a nova versão com `supabase migration repair --status applied`. Para um novo ambiente, aplique os arquivos em ordem.
 

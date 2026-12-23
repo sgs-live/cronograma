@@ -30,7 +30,7 @@ export interface TaskDraft {
   /** Cor da atividade ( hexadecimal). */
   color: string
   /** Responsável pela atividade (texto livre), exibido na linha da tarefa. */
-  responsible_name: string
+  responsible_name: string | null
 }
 
 interface TaskDialogProps {
@@ -136,7 +136,9 @@ export function TaskDialog({
       is_milestone: isSummary ? false : isMilestone,
       parent_id: parentId,
       color: isValidTaskColor(color) ? color : TASK_PALETTE[0],
-      responsible_name: responsibleName.trim(),
+      // O banco exige NULL ou um texto de 1 a 200 caracteres: vazio viola a
+      // restrição e derruba o salvamento da atividade e das dependências.
+      responsible_name: responsibleName.trim() || null,
     })
   }
 

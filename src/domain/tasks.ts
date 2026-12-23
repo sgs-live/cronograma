@@ -57,6 +57,51 @@ export function computeEffectiveRanges(tasks: TaskRow[]): Map<string, TaskRange>
   return cache
 }
 
+/**
+ * Progresso efetivo de cada atividade.
+ *
+ * Uma atividade sem subtarefas mostra o próprio progresso. Uma atividade com
+ * subtarefas é um resumo: o progresso exibido é a média do progresso efetivo
+ * das subtarefas (recursivamente), para que o chip da tarefa acompanhe a
+ * conclusão das subtarefas.
+ */
+export function computeEffectiveProgress(tasks: TaskRow[]): Map<string, number> {
+  const childrenByParent = new Map<string, TaskRow[]>()
+  for (const task of tasks) {
+    if (!task.parent_id) continue
+    const list = childrenByParent.get(task.parent_id)
+    if (list) list.push(task)
+    else childrenByParent.set(task.parent_id, [task])
+  }
+
+  const byId = new Map(tasks.map((task) => [task.id, task]))
+  const cache = new Map<string, number>()
+  const visiting = new Set<string>()
+
+  const resolve = (taskId: string): number => {
+    const cached = cache.get(taskId)
+    if (cached !== undefined) return cached
+    const task = byId.get(taskId)
+    if (!task) return 0
+    if (visiting.has(taskId)) return task.progress
+    visiting.add(taskId)
+
+    const children = childrenByParent.get(taskId) ?? []
+    let progress = task.progress
+    if (children.length > 0) {
+      const sum = children.reduce((total, child) => total + resolve(child.id), 0)
+      progress = Math.round(sum / children.length)
+    }
+
+    visiting.delete(taskId)
+    cache.set(taskId, progress)
+    return progress
+  }
+
+  for (const task of tasks) resolve(task.id)
+  return cache
+}
+
 export function hasChildren(tasks: TaskRow[], taskId: string): boolean {
   return tasks.some((task) => task.parent_id === taskId)
 }

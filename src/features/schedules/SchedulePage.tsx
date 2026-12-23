@@ -38,7 +38,6 @@ import { TASK_PALETTE } from '@/domain/colors'
 import { hasDependency, wouldCreateDependencyCycle } from '@/domain/dependencies'
 import {
   buildTimelineRows,
-  buildTimelineScale,
   buildVisibleLinks,
 } from '@/domain/timeline'
 import {
@@ -46,6 +45,7 @@ import {
   applyMoveTask,
   applyReparentTask,
   applyResizePeriod,
+  computeEffectiveProgress,
   computeEffectiveRanges,
   hasChildren as taskHasChildren,
   nextPosition,
@@ -60,6 +60,7 @@ import type { DependencyRow, ProjectRole, ProjectWithOwner, TaskRow } from '@/ty
 import { DeleteTasksDialog } from './components/DeleteTasksDialog'
 import { ProjectFormDialog } from './components/ProjectFormDialog'
 import { ShareDialog } from './components/ShareDialog'
+import { TaskDetailsModal } from './components/TaskDetailsModal'
 import { TaskDialog, type TaskDraft } from './components/TaskDialog'
 import { useScheduleAutosave, type SaveStatus } from './useAutosave'
 
@@ -125,6 +126,8 @@ export function SchedulePage() {
 
   const [actionError, setActionError] = useState<string | null>(null)
   const [taskDialog, setTaskDialog] = useState<TaskDialogState | null>(null)
+  // Modal de detalhes (anotações da atividade), aberto ao clicar no chip.
+  const [details, setDetails] = useState<{ task: TaskRow } | null>(null)
   const [projectDialogOpen, setProjectDialogOpen] = useState(false)
   const [descriptionOpen, setDescriptionOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
@@ -182,13 +185,13 @@ export function SchedulePage() {
 
   // Período efetivo exibido na grade: união do prazo próprio com o dos filhos.
   const effectiveRanges = useMemo(() => computeEffectiveRanges(tasks), [tasks])
+  // Progresso efetivo: a tarefa com subtarefas resume o delas.
+  const effectiveProgress = useMemo(() => computeEffectiveProgress(tasks), [tasks])
   // Linhas da linha do tempo: cada tarefa com as suas subtarefas.
   const boardRows = useMemo(
     () => buildTimelineRows(tasks, collapsedIds),
     [tasks, collapsedIds],
   )
-  // Escala: meses de largura fixa, com quatro semanas cada.
-  const timeline = useMemo(() => buildTimelineScale(boardRows), [boardRows])
   // Dependências cujas duas pontas aparecem nas linhas do quadro.
   const boardLinks = useMemo(() => buildVisibleLinks(dependencies, boardRows), [dependencies, boardRows])
 
@@ -199,6 +202,8 @@ export function SchedulePage() {
 
   const singleSelectedId = selectedTaskIds.length === 1 ? selectedTaskIds[0] : null
   const singleSelectedTask = singleSelectedId ? tasks.find((task) => task.id === singleSelectedId) ?? null : null
+  // Atividade cujos detalhes estão abertos.
+  const detailsTask = details?.task ?? null
 
   const replaceTasks = useCallback((next: TaskRow[]) => {
     tasksRef.current = next
@@ -221,6 +226,13 @@ export function SchedulePage() {
       if (!next.delete(id)) next.add(id)
       return next
     })
+  }, [])
+
+  /** Abre o modal de detalhes da atividade; as anotações são carregadas pelo modal. */
+  const openDetails = useCallback((id: string) => {
+    const task = tasksRef.current.find((item) => item.id === id)
+    if (!task) return
+    setDetails({ task })
   }, [])
 
   const validateNewLink = useCallback((source: string, target: string): string | null => {
@@ -713,19 +725,23 @@ export function SchedulePage() {
         <div className="relative min-h-0 w-full flex-1">
           <TimelineBoard
             rows={boardRows}
-            scale={timeline}
             title={project.name.toUpperCase()}
             links={boardLinks}
             selectedIds={selectedTaskIds}
             collapsedIds={collapsedIds}
             readonly={!canEdit}
             onSelect={(id) => handleSelectionChange([id])}
-            onOpenTask={(id) => setTaskDialog({ mode: canEdit ? 'edit' : 'view', taskId: id })}
+            onOpenTask={(id) => {
+              // O duplo clique abre a edição no lugar do modal de detalhes.
+              setDetails(null)
+              setTaskDialog({ mode: canEdit ? 'edit' : 'view', taskId: id })
+            }}
             onToggleCollapse={handleToggleCollapse}
             onMove={handleMove}
             onResize={handleResize}
             onCreateLink={handleLinkAdd}
             onDeleteLink={handleLinkDelete}
+            onOpenDetails={openDetails}
           />
           {tasks.length === 0 ? (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-background/70 p-6">
@@ -742,13 +758,23 @@ export function SchedulePage() {
           Cada tarefa ocupa uma linha com a sua barra e o responsável; as subtarefas ficam logo abaixo, com as
           barras mais claras e os elos de dependência entre elas.
           {canEdit
-            ? ' Arraste as barras para mudar as datas, use as bordas para redimensionar e arraste o círculo branco até outra barra para criar uma dependência. Clique duas vezes numa atividade para editar os dados.'
+            ? ' Arraste as barras para mudar as datas, use as bordas para redimensionar e arraste o círculo branco até outra barra para criar uma dependência. Clique no ponto redondo da origem do cotovelo para desfazer a dependência. Clique duas vezes numa atividade para editar os dados.'
             : ' Expanda ou recolha as subtarefas pela seta ao lado do nome.'}
         </p>
         </Card>
       </div>
 
       {taskDialogNode}
+
+      {detailsTask ? (
+        <TaskDetailsModal
+          task={detailsTask}
+          progress={effectiveProgress.get(detailsTask.id) ?? detailsTask.progress}
+          userId={userId}
+          canAnnotate={canEdit}
+          onClose={() => setDetails(null)}
+        />
+      ) : null}
 
       {projectDialogOpen ? (
         <ProjectFormDialog

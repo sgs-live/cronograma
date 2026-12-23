@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="140 95 500 770" width="250" height="385" role="img" aria-label="Pena dentro do tinteiro">
+  <g fill="none" stroke="#93a2c3" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <!-- sombra -->
+    <ellipse cx="335" cy="828" rx="175" ry="11" fill="#93a2c3" fill-opacity="0.18" stroke="none"/>
+
+    <!-- pena -->
+    <path fill="#eef0f6" d="M268 514
+      C 250 494, 240 454, 250 420
+      C 255 402, 260 392, 266 386
+      C 272 388, 277 390, 281 392
+      C 280 340, 300 282, 336 238
+      C 346 224, 356 215, 366 212
+      C 372 215, 377 219, 381 224
+      C 396 184, 436 152, 484 136
+      C 532 121, 580 114, 620 112
+      C 610 150, 585 200, 550 226
+      C 538 232, 526 234, 516 234
+      C 512 256, 502 272, 494 282
+      C 484 292, 474 298, 466 300
+      C 462 330, 450 360, 438 378
+      C 424 386, 410 388, 400 388
+      C 380 420, 330 470, 284 506 Z"/>
+    <!-- haste -->
+    <path stroke-width="6" d="M270 545 C 285 470, 340 370, 440 255 C 490 200, 550 150, 618 114"/>
+    <path stroke-width="3.5" stroke="#aab6d2" d="M287 508 C 304 450, 354 368, 450 262 C 498 210, 550 162, 600 130"/>
+    <!-- barbas -->
+    <g stroke-width="3.5" stroke="#a7b3cf">
+      <path d="M298 442 C 286 424, 280 406, 281 392"/>
+      <path d="M344 366 C 344 320, 360 262, 381 224"/>
+      <path d="M312 420 C 308 380, 314 340, 326 306"/>
+      <path d="M398 292 C 402 262, 418 226, 444 196"/>
+      <path d="M470 218 C 480 192, 502 166, 528 150"/>
+      <path d="M454 242 C 480 246, 500 242, 516 234"/>
+      <path d="M408 302 C 432 308, 452 305, 466 300"/>
+      <path d="M352 374 C 372 386, 388 390, 400 388"/>
+      <path d="M500 196 C 530 196, 556 190, 578 178"/>
+      <path d="M322 418 C 340 424, 358 422, 372 416"/>
+    </g>
+
+    <!-- tinteiro: corpo -->
+    <path fill="#f1f2f7" d="M246 596
+      C 242 622, 188 628, 181 668
+      L 178 798
+      Q 178 838 216 840
+      L 428 840
+      Q 468 838 466 798
+      L 465 668
+      C 458 628, 404 622, 400 596 Z"/>
+    <!-- gargalo -->
+    <path stroke-width="5" d="M248 606 Q 322 618 398 606"/>
+    <!-- borda -->
+    <rect x="220" y="527" width="200" height="54" rx="22" fill="#f1f2f7"/>
+    <path stroke-width="4.5" d="M232 548 Q 320 562 408 548"/>
+    <path stroke-width="4.5" d="M240 536 Q 320 526 402 536"/>
+    <!-- rótulo -->
+    <path stroke-width="5" d="M184 676 Q 322 692 463 676"/>
+    <path stroke-width="4" d="M204 700 L 203 796"/>
+    <path stroke-width="4" d="M446 700 L 447 796"/>
+    <path stroke-width="5" d="M192 806 Q 322 822 456 806"/>
+    <!-- brilho -->
+    <path stroke-width="3" stroke="#b4bfd8" d="M214 648 Q 232 634 256 628"/>
+  </g>
+  <!-- haste entrando no tinteiro -->
+  <path d="M270 548 C 271 540, 272 532, 274 522" fill="none" stroke="#93a2c3" stroke-width="6" stroke-linecap="round"/>
+</svg>

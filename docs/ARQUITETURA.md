@@ -52,11 +52,16 @@ Decisões arquiteturais centrais:
 | `src/features/dashboard/` | Dashboard unificado de cronogramas e composições. |
 | `src/features/compositions/` | `CompositionPage` (visualização + painel de configuração), `CompositionCreateDialog`, `CompositionShareDialog`. |
 | `src/features/gantt/board/` | Quadro do editor: `TimelineBoard` (coluna de atividades + linha do tempo em SVG, com a linha da tarefa, as barras e os elos de dependência). |
+| `src/features/schedules/` | `SchedulePage` (editor), `useAutosave` (fila de alterações com debounce), `TaskDialog` (criar/editar/visualizar), `TaskDetailsModal` (detalhes e anotações da atividade), `ProjectFormDialog`, `ShareDialog`, `DeleteTasksDialog`. |
 | `src/features/gantt/svar/` | SVAR restrito à composição: `CompositionGantt` + `compositionMapping.ts` + `mapping.ts` + `columns.ts`. |
 | `src/domain/tasks.ts` | Subárvore, próxima posição, descendência, ordenação pais-primeiro, `applyMoveTask`, `applyIndentTask`, `applyReparentTask` (mover para outro pai), `applyMovePeriod`/`applyResizePeriod` (mover e redimensionar no tempo), `listParentCandidates`, `planTaskDeletion` (excluir em cascata ou promover subtarefas). |
 | `src/domain/timeline.ts` | Regras puras da linha do tempo: linhas (tarefa e subtarefas), escala em meses com quatro semanas, conversões data↔posição, tom claro da cor e dependências visíveis. |
 | `src/domain/colors.ts` | Paleta de cores das atividades, cor neutra, `withAlpha` e o CSS das barras da composição. |
 | `src/domain/dependencies.ts` | Duplicidade e detecção de ciclos em dependências. |
+| `src/domain/responsible.ts` | Normalização do responsável (`NULL` quando vazio), compatível com a restrição do banco. |
+| `src/domain/taskStatus.ts` | Selo de status da execução derivado do progresso (não iniciada, em andamento, concluída). |
+| `src/services/annotations.ts` | Leitura e gravação das anotações das atividades (criar, editar, excluir). |
+| `public/assets/notebook/` | Kit visual do modal: `espiral-unidade.svg` (uma volta da espiral de arame, 120×48, repetida verticalmente), `caneta-tinteiro.svg` (pena com a haste dentro do tinteiro) e `textura-papel.svg` (papel marfim com grão, tile 320×320). |
 | `src/router/AppRouter.tsx` | HashRouter, rotas protegidas e lazy loading das telas do cronograma e da composição. |
 | `src/components/` | `ErrorBoundary`, `AppShell` (header, menu do usuário, Suspense), `BrandMark`, `FullScreenLoader`, UI shadcn. |
 | `scripts/check-domain.ts` | Testes de domínio executados por `npm test`. |
@@ -95,30 +100,44 @@ O uso de **HashRouter** garante funcionamento no GitHub Pages sem regras de rees
    | Elemento | Desenho |
    |---|---|
    | Coluna de atividades | à esquerda, com o nome do cronograma no cabeçalho; cada tarefa em negrito e as subtarefas recuadas e em tom apagado |
-   | Escala | meses de largura fixa, com quatro semanas cada (W1..W4) |
-   | Linha da tarefa | uma linha horizontal que atravessa a faixa inteira; a barra da tarefa em cima, com o **responsável** escrito sobre o início da barra |
-   | Subtarefas | linhas abaixo da tarefa, com a barra no tom claro da cor da tarefa |
+   | Escala | meses que dividem a largura disponível, com quatro semanas cada (W1..W4) |
+   | Linha da atividade | uma linha horizontal que atravessa a faixa inteira em **todas** as linhas (tarefa e subtarefa); a barra da tarefa em cima, com o **responsável** escrito sobre o início da barra, encostado nela (a distância não muda com a altura da linha) |
+   | Subtarefas | linhas abaixo da tarefa, com a barra no tom claro da cor da tarefa; a tarefa ocupa duas unidades de altura e a subtarefa uma |
    | Dependências | elos em cotovelo ligando o fim de uma barra ao início da outra |
 
    - As linhas são produzidas por `buildTimelineRows`; a escala por `buildTimelineScale`; as dependências visíveis por `buildVisibleLinks`.
+   - **Dimensionamento dinâmico:** o quadro mede a área disponível (`ResizeObserver`) e ocupa a tela inteira. Na horizontal cabem até `MAX_VISIBLE_MONTHS` (8) meses; menos meses dividem a largura equitativamente e mais meses ativam a rolagem horizontal. Na vertical cabem até `MAX_VISIBLE_UNITS` (25) linhas — a tarefa conta como duas unidades e a subtarefa como uma; menos linhas crescem até preencher a altura e mais linhas ativam a rolagem vertical (`fitTimelineRows`).
+   - **Respiro nas bordas:** a linha do tempo reserva `TIMELINE_RIGHT_PADDING` (24 px) à direita, para que a barra que termina na última coluna e o ponto de dependência não fiquem cortados; o SVG desenha fora dos seus limites à esquerda (`overflow: visible`), onde ficam os punhos de redimensionamento.
    - O período exibido na linha é o efetivo (`computeEffectiveRanges`): o prazo próprio da atividade unido ao dos descendentes.
+   - O progresso exibido também é o efetivo (`computeEffectiveProgress`): uma atividade com subtarefas é um resumo e mostra a média do progresso delas, de modo que o chip da tarefa acompanhe a conclusão das subtarefas.
    - A cor pertence à tarefa: cada atividade tem a sua cor e a subtarefa usa o **tom claro** da tarefa.
 3. **Desenho**: `TimelineBoard` desenha a coluna de atividades e a linha do tempo em SVG, com cabeçalho de meses e semanas, grade vertical, linha da tarefa, barras e elos.
 4. **Interações** (eventos de ponteiro no SVG):
    - arrastar a barra move a atividade (`applyMovePeriod`: a subárvore inteira desliza, preservando os intervalos internos);
    - arrastar as bordas redimensiona a subtarefa (`applyResizePeriod`); a barra da tarefa é o resumo do conjunto e não tem punho de redimensionamento;
-   - arrastar o círculo branco sobre a barra até outra barra cria uma dependência FS (duplicidade e ciclo são recusados);
-   - clicar seleciona; dois cliques abrem o diálogo de edição; a seta ao lado do nome recolhe as subtarefas.
+   - arrastar o círculo branco sobre a barra até outra barra cria uma dependência FS (duplicidade e ciclo são recusados); o alvo aceita o dropped perto da barra, para que atividades de poucos dias também possam ser ligadas;
+   - clicar no chip (sem arrasto) abre o **modal de detalhes** da atividade; o duplo clique abre a edição no lugar do modal;
+   - clicar seleciona; dois cliques abrem o diálogo de edição; a seta ao lado do nome recolhe as subtarefas;
+   - desfazer uma dependência: clicar no ponto redondo da origem do cotovelo (área de clique maior que o ponto, desenhada acima das barras); o ponto cresce e fica vermelho ao passar o mouse, e a exclusão é salva automaticamente.
 5. **Mutação**: as alterações atualizam o estado local e enfileiram no autosave; a ordenação entre irmãs passa pelo diálogo (`applyMoveTask`).
 6. **Persistência**: `useAutosave` agrupa upserts/deletes de tarefas e dependências e grava no Supabase (ver abaixo).
-7. **Aparência**: parte concluída sólida e parte pendente translúcida, sempre na cor da linha; o dia atual é destacado pela linha `cg-today-line`.
+7. **Aparência**: a barra é pintada em duas camadas — a parte **concluída**, sólida, e a parte **pendente**, na mesma cor com `PENDING_BAR_OPACITY` (0,45), deixando o fundo aparecer por baixo (100% concluída = sólida; 0% = totalmente translúcida). O chip da tarefa é mais grosso que o das subtarefas (16 px contra 9 px). O dia atual é destacado pela linha `cg-today-line`.
 
 > A visualização de composição permanece no SVAR (`src/features/gantt/svar/`), em modo somente leitura.
+
+### Modal de detalhes da atividade (`TaskDetailsModal`)
+
+- **Abertura:** clique no chip de qualquer tarefa ou subtarefa no quadro (`onOpenDetails`); o duplo clique abre a edição no lugar do modal.
+- **Conteúdo herdado do registro da atividade:** nome, início, fim, responsável, descrição e o **status da execução**, derivado do progresso efetivo (`executionStatus`): 0% → *Não iniciada*, 1–99% → *Em andamento*, 100% → *Concluída*.
+- **Anotações:** registros próprios da atividade (`gantt.annotations`), com autor (usuário logado), data e texto. O modal carrega a lista ao abrir (a busca é do próprio modal, com estado de carregamento); a lista vem da mais recente para a mais antiga; salvar, editar ou excluir recarrega a lista sem fechar o modal (soft refresh). A lista exibe cerca de três anotações e o restante rola dentro do componente, sem fazer o modal crescer além da tela. O menu de três pontinhos (só do autor) permite reabrir a edição ou excluir a anotação.
+- **Visual:** página de caderno — fundo marfim com a textura `public/assets/notebook/textura-papel.svg`, encadernação lateral com a espiral de arame `espiral-unidade.svg` repetida verticalmente (o arame entra pelo furo perfurado da folha, e a espinha fica por cima da folha), decoração da caneta-tinteiro com a haste dentro do frasco (`caneta-tinteiro.svg`) na coluna à esquerda do conteúdo, ícones sólidos próprios e a mesma tipografia do sistema. O Gantt ao fundo escurece e desfoca (`backdrop-filter`) enquanto o modal está aberto.
 
 ### Salvamento automático (`useScheduleAutosave`)
 
 - Fila em memória: `taskUpserts` (Map id→tarefa, mantendo só o último estado), `taskDeletes`, `dependencyUpserts`, `dependencyDeletes`.
 - **Debounce de 800 ms** após a última alteração; ao disparar, tira um snapshot da fila e grava em ordem: excluir tarefas → upsert de tarefas (pais antes dos filhos via `sortTasksParentsFirst` → respeita a FK composta) → excluir dependências → upsert de dependências.
+- **Duas fases independentes:** atividades e dependências são gravadas em fases separadas. Uma atividade inválida não impede a gravação dos elos de dependência — o erro é reportado, mas o que é válido é persistido.
+- **Responsável vazio vira `NULL`:** o banco aceita `NULL` ou um texto de 1 a 200 caracteres (`tasks_responsible_name_check`); string vazia violaria a restrição e derrubaria todo o ciclo de salvamento (`normalizeResponsibleName`, em `src/domain/responsible.ts`).
 - Alterações novas durante um salvamento ficam em nova fila e disparam outro ciclo.
 - Em erro: snapshot é devolvido à fila (operações idempotentes), status vira `error` com mensagem traduzida e botão “Tentar novamente”.
 - Eventos do navegador: `online` reenvia pendências; `beforeunload` alerta se houver algo pendente/salvando; ao desmontar (troca de rota) tenta concluir pendências.

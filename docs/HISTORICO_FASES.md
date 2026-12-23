@@ -11,7 +11,8 @@ Registro cronológico das decisões, entregas, commits, migrações e verificaç
 | 5 | Composições | `45633cc` | `51026727643` ✓ | `…0004_create_composition` | 23 casos novos |
 | 6 | Acabamento, testes permanentes e documentação | `608f7ce` | `51028518462` | — | 104 casos reexecutados |
 | 7 | Grupos como entidades e cor por progresso | `57c623a` | `51107412858` ✓ | `…0006_add_task_groups` + `…0007_fix_group_unlink` | — |
-| 8 | Quadro próprio no formato de referência, com tema escuro | pendente | pendente | `…0008_gantt_board_views` | — |
+| 8 | Quadro próprio no formato de referência, com tema escuro | `5b54e64` | pendente | `…0008_gantt_board_views` | — |
+| 9 | Modal de detalhes com anotações e refinamento visual do caderno | pendente | pendente | `…0001_add_annotations` | — |
 
 ## Diagnóstico inicial (antes da Fase 1, somente leitura)
 
@@ -134,8 +135,9 @@ Registro cronológico das decisões, entregas, commits, migrações e verificaç
 
 ## Estado final
 
-- Todas as fases planejadas (1 a 7) concluídas e publicadas em `https://sgs-live.github.io/cronograma/`.
-- Pontos em aberto/limitações registradas no README (dependências apenas FS na UI; recursos PRO do SVAR não usados; sem testes E2E com credenciais reais; validação de entrega de e-mail de recuperação dependente do SMTP; duplicação não cobre composições; avisos não bloqueantes de Node 20 nas actions e `EBADENGINE` de dependências de desenvolvimento do ESLint no Node local 22.15).
+- Todas as fases planejadas (1 a 9) concluídas e publicadas em `https://sgs-live.github.io/cronograma/`.
+- Pontos em aberto/limitações registradas no README (dependências apenas FS na UI; recursos PRO do SVAR não usados; sem testes E2E automatizados com credenciais reais; validação de entrega de e-mail de recuperação dependente do SMTP; duplicação não cobre composições; avisos não bloqueantes de Node 20 nas actions e `EBADENGINE` de dependências de desenvolvimento do ESLint no Node local 22.15).
+- A fase 9 agrupou correções do quadro (dimensionamento dinâmico, linha em todas as linhas, chip da tarefa mais grosso, progresso da tarefa refletindo as subtarefas, respiro nas bordas), a correção do salvamento (responsável em branco gravado como `NULL`, atividades e dependências em fases independentes) e o modal de detalhes com anotações.
 
 
 ### Fase 8 (continuação) — Remoção do grupo
@@ -168,3 +170,70 @@ Registro cronológico das decisões, entregas, commits, migrações e verificaç
 - Testes de domínio: 23 grupos (`npm test`), lint e build passando.
 
 **Verificação:** validado no navegador com login real — o quadro reproduz o desenho de referência (meses, W1..W4, linha da tarefa, responsável sobre a barra, subtarefas claras e elos), o arraste desloca a atividade e salva sozinho (dados de teste revertidos).
+
+### Fase 8 (continuação) — Dimensionamento dinâmico da área do gráfico
+
+**Problema levantado pelo usuário:** o quadro deveria ocupar todo o espaço do viewport (meses preenchendo a largura e linhas preenchendo a altura), com rolagem apenas quando o conteúdo não coubesse. Na primeira implementação, o gráfico "encolhia em laço" até ficar comprimido.
+
+**Diagnóstico:** o contêiner de rolagem (`.cg-board-scroll`) é item flex sem `flex-grow`, então a largura dele **segue a do conteúdo**. Como o quadro mede essa largura para dimensionar os meses, cada medição recalculava uma largura 2 px menor e o gráfico encolhia continuamente (confirmado por medição no navegador: `clientWidth` caindo 6 px a cada 3 quadros).
+
+**Correções e entregas:**
+- `src/index.css`: `.cg-board-scroll` com `flex: 1 1 auto` e `min-width: 0` — o contêiner passa a seguir a largura do quadro, e não a do conteúdo, eliminando o laço de medição.
+- `src/domain/timeline.ts`: `MAX_VISIBLE_MONTHS` (8 meses), `MAX_VISIBLE_UNITS` (25 linhas, com a tarefa valendo duas e a subtarefa uma), `fitTimelineRows()` (as linhas crescem até preencher a altura e mantêm a referência acima do limite, ativando a rolagem vertical) e `buildTimelineScale()` passou a receber a **largura disponível** (os meses dividem a área equitativamente e a rolagem horizontal aparece acima de 8 meses).
+- `src/features/gantt/board/TimelineBoard.tsx`: mede a área real com `ResizeObserver` (`clientWidth`/`clientHeight`, já sem as barras de rolagem) e calcula Internamente as linhas ajustadas e a escala; `SchedulePage` deixou de passar a escala.
+
+**Verificação:** medição no navegador (login real, app local) — largura da área constante entre quadros (sem laço), meses ocupando a largura inteira (242 px cada em 4 meses, com a última coluna encostando na borda) e linhas preenchendo a altura na proporção 2:1 entre tarefa e subtarefa; `npm run check` passa com 27 grupos de teste de domínio.
+
+### Fase 8 (continuação) — Ajustes finos do quadro
+
+**Correções pedidas pelo usuário, comparando com o app de referência:**
+- **Linha em todas as linhas:** a linha horizontal que atravessa a faixa era desenhada só nas tarefas; agora é desenhada em todas as linhas (`.cg-row-line`), como no modelo.
+- **Chip da tarefa mais grosso:** `TASK_BAR_HEIGHT` passou de 12 px para 16 px (as subtarefas seguem com 9 px).
+- **O chip da tarefa acompanha a conclusão das subtarefas:** `computeEffectiveProgress` (novo, em `src/domain/tasks.ts`) calcula o progresso efetivo — uma atividade com subtarefas mostra a média do progresso delas (recursivo) e uma atividade sem subtarefas mostra o próprio. O quadro passa a usar esse valor, então a parte sólida do chip da tarefa acompanha a conclusão das filhas.
+- Na mesma rodada: o responsável passou a ser ancorado na barra (distância de 3 px, constante em qualquer altura de linha) e a barra foi repintada em duas camadas (concluída sólida sobre pendente translúcida), corrigindo a regra de cor que havia se perdido.
+
+**Verificação:** medição no navegador — 17 linhas de fundo para 17 linhas do quadro, chips de tarefa com 16 px e de subtarefa com 9 px, e o chip "Bot" do Renajud Restrição com 75% sólido (média das subtarefas 100/100/100/0) e o chip "Extensão" com 83% (100/80/70); `npm run check` passa com 28 grupos de teste de domínio.
+
+## Fase 9 — Modal de detalhes e anotações da atividade
+
+**Problema levantado pelo usuário:** ao clicar em qualquer chip (tarefa ou subtarefa) deve abrir um modal idêntico ao desenho de referência (caderno em espiral), herdando do registro da atividade nome, início, fim, descrição e status da execução, e com anotações como registros próprios (autor, data, texto e menu de três pontinhos para reabrir a edição ou excluir).
+
+**Dúvidas esclarecidas antes de implementar:** o status da execução é **derivado do progresso** (0% não iniciada, 1–99% em andamento, 100% concluída) e **somente o autor** edita ou exclui a própria anotação.
+
+**Entregas:**
+- Migração `20261223000001_add_annotations.sql`: tabela `gantt.annotations` (anotações), índice por atividade e data, gatilho de `updated_at` e RLS (leitura por todos os autenticados, criação pelo autor que seja editor do cronograma, edição e exclusão só pelo autor). Aplicada com o CLI (`supabase db push` em uma área temporária que espelha o histórico remoto do projeto compartilhado) e tipos regenerados.
+- `src/services/annotations.ts` (leitura/criação/edição/exclusão), `src/types/domain.ts` (`AnnotationRow`, `AnnotationWithAuthor`).
+- `src/features/schedules/components/TaskDetailsModal.tsx`: o modal do desenho de referência — espiral à esquerda, ilustração de pena e tinteiro, ícones sólidos próprios (calendário, pessoa, documento, balão, lápis, avião), selo de status e linha do tempo das anotações; salvar, editar ou excluir recarrega a lista sem fechar o modal (soft refresh).
+- `src/domain/taskStatus.ts`: `executionStatus` (selo derivado do progresso).
+- `TimelineBoard`: clique no chip (sem arrasto) abre o modal; o duplo clique abre a edição no lugar dele.
+
+**Verificação:** no app local (login real) — clique no chip abre o modal com os dados da atividade; anotação gravada com autor, data e avatar, lista atualizada na hora; menu de três pontinhos com "Editar anotação" e "Excluir anotação"; a anotação de teste foi removida ao final. `npm run check` passa com 29 grupos de teste de domínio.
+
+### Fase 9 (continuação) — Refinamento visual com o kit do caderno
+
+**Problema levantado pelo usuário:** o modal precisava da identidade visual de uma página de caderno moderno, e não de um painel administrativo. Foi fornecido o pacote `kit_visual_modal_caderno.zip` com três SVG (`espiral-argola.svg`, `pena-tinteiro.svg`, `textura-papel.svg`).
+
+**Entregas:**
+- `public/assets/notebook/` recebeu os três SVG do kit (e o LEIA-ME do pacote).
+- `src/index.css`: o modal passou a usar a **textura de papel** como fundo (com a cor-base marfim `#F7F4EC`); a encadernação lateral trocou os traços desenhados em CSS pela **argola metálica** repetida verticalmente (`background-repeat: repeat-y`, proporção original 72×56 preservada); a **pena e o tinteiro** viraram imagem decorativa na coluna à esquerda do conteúdo, com opacidade baixa e `pointer-events: none`; os cartões de anotação ganharam sombra discreta; o overlay aplica `backdrop-filter: blur(5px)`, escurecendo e desfocando o Gantt ao fundo; margens e quebras reorganizam o modal em telas menores.
+- `src/features/schedules/components/TaskDetailsModal.tsx`: a ilustração desenhada à mão foi removida em favor do asset do kit (`<img>` com `import.meta.env.BASE_URL`), e os elementos das argolas foram eliminados da marcação.
+
+**Verificação:** no navegador (app local) — os três assets carregam pelo caminho com a base do projeto (`/cronograma/assets/notebook/…`), as argolas ocupam 0–72 px da margem esquerda, a ilustração fica entre 86 e 198 px sem sobrepor o conteúdo (que começa em 210 px) e o selo de status aparece em azul "Em andamento" para a atividade *Planning*, igual ao desenho de referência. `npm run check` passa com 29 grupos de teste de domínio.
+
+**Material de apoio:** `docs/preview-kit-caderno.png` (prévia do modal com o kit aplicado), `docs/comparacao-kit-caderno.png` (referência × modal ajustado) e `docs/comparacao-espiral.png` (argola do kit × argola metálica do modelo).
+
+### Correção — dependências que não eram gravadas (responsável em branco)
+
+**Problema levantado pelo usuário:** no cronograma *Renajud Restrição* não era possível reproduzir as subtarefas conectadas (elos de dependência) que existem no *PROJECT MANAGEMENT*. O quadro mostrava o aviso “Não foi possível salvar — Dados inválidos: verifique datas, nome e progresso da atividade”.
+
+**Diagnóstico:**
+- A funcionalidade existe no quadro próprio: a dependência é criada arrastando o círculo branco da ponta da barra até a outra atividade (tipo FS). No *PROJECT MANAGEMENT* os sete elos do exemplo foram semeados junto com o projeto — não foram criados à mão.
+- O que impedia a gravação era o salvamento: a atividade era gravada com o responsável **vazio** (`''`), e o banco aceita apenas `NULL` ou um texto de 1 a 200 caracteres (`tasks_responsible_name_check`). O `upsert` era recusado e o ciclo inteiro falhava.
+- Como atividades e dependências eram gravadas na mesma rotina (atividades primeiro), uma única atividade inválida impedia a gravação dos elos: o cotovelo aparecia na tela (estado local) e sumia ao recarregar.
+- Agravante: o alvo do dropped exigia o pixel exato da barra, o que inviabilizava ligar atividades curtas (poucos dias).
+
+**Correções:**
+- `src/domain/responsible.ts` (novo): `normalizeResponsibleName` converte responsável vazio em `NULL`; aplicado no `TaskDialog` e no limite de gravação (`toTaskWrite`).
+- `useAutosave`: atividades e dependências passaram a ser gravadas em fases independentes — o erro de uma atividade não bloqueia mais a gravação dos elos; erros de chave estrangeira e de responsável em branco ganharam mensagem própria.
+- `src/domain/timeline.ts`: `findLinkTarget` escolhe a linha mais próxima na vertical e aceita o dropped perto da barra (tolerância horizontal), o que permite ligar atividades curtas.
+- Testes de domínio: 25 grupos (`npm test`), lint e build passando.

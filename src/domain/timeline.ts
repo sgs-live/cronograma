@@ -1,5 +1,5 @@
 import type { TaskRow } from '@/types/domain'
-import { computeEffectiveRanges } from '@/domain/tasks'
+import { computeEffectiveProgress, computeEffectiveRanges } from '@/domain/tasks'
 import { NEUTRAL_TASK_COLOR } from '@/domain/colors'
 
 /**
@@ -36,10 +36,30 @@ export interface TimelineRow {
   hasChildren: boolean
   /** Altura da linha em pixels. */
   height: number
+  /** Peso da linha: a tarefa vale duas unidades, a subtarefa uma. */
+  units: number
 }
 
-export const TASK_ROW_HEIGHT = 46
+/** Altura de referência de uma linha de subtarefa (uma unidade). */
 export const SUBTASK_ROW_HEIGHT = 26
+/** A linha de tarefa vale duas unidades de subtarefa. */
+export const TASK_ROW_HEIGHT = SUBTASK_ROW_HEIGHT * 2
+/**
+ * Quantidade de linhas (unidades) que cabem na altura do gráfico sem rolagem.
+ * A tarefa conta como duas unidades e a subtarefa como uma.
+ */
+export const MAX_VISIBLE_UNITS = 25
+/** Quantidade de meses que cabem na largura do gráfico sem rolagem. */
+export const MAX_VISIBLE_MONTHS = 8
+/** Largura de referência de um mês, usada antes de a área do gráfico ser medida. */
+export const DEFAULT_MONTH_WIDTH = 210
+/**
+ * Respiro à direita da linha do tempo.
+ *
+ * Sem ele, a barra que termina na última coluna encosta no limite do SVG e o
+ * ponto de dependência (e o punho de redimensionamento) ficam cortados.
+ */
+export const TIMELINE_RIGHT_PADDING = 24
 
 const HEX = /^#[0-9a-f]{6}$/i
 
@@ -114,6 +134,8 @@ export function buildTimelineRows(
   collapsedIds: ReadonlySet<string> = new Set<string>(),
 ): TimelineRow[] {
   const ranges = computeEffectiveRanges(tasks)
+  // O chip da tarefa é um resumo: segue o progresso das subtarefas.
+  const progresses = computeEffectiveProgress(tasks)
   const byId = new Map(tasks.map((task) => [task.id, task]))
 
   const childrenOf = new Map<string | null, TaskRow[]>()
@@ -143,9 +165,10 @@ export function buildTimelineRows(
       label: isTask ? task.responsible_name?.trim() || null : null,
       start: range?.start ?? task.start_date,
       end: range?.end ?? task.end_date,
-      progress: task.progress,
+      progress: progresses.get(task.id) ?? task.progress,
       hasChildren: (childrenOf.get(task.id)?.length ?? 0) > 0,
       height: isTask ? TASK_ROW_HEIGHT : SUBTASK_ROW_HEIGHT,
+      units: isTask ? 2 : 1,
     })
     if (collapsedIds.has(task.id)) return
     for (const child of childrenOf.get(task.id) ?? []) {
@@ -158,6 +181,21 @@ export function buildTimelineRows(
   }
 
   return rows
+}
+
+/**
+ * Ajusta a altura das linhas à altura disponível no gráfico.
+ *
+ * - Até `MAX_VISIBLE_UNITS` unidades (a tarefa vale duas, a subtarefa uma):
+ *   as linhas crescem proporcionalmente e ocupam toda a altura, sem sobra.
+ * - Acima disso: cada unidade mantém a altura de referência e a área de
+ *   linhas passa a rolar na vertical.
+ */
+export function fitTimelineRows(rows: TimelineRow[], availableHeight: number): TimelineRow[] {
+  const totalUnits = rows.reduce((total, row) => total + row.units, 0)
+  if (totalUnits === 0 || availableHeight <= 0) return rows
+  const unitHeight = availableHeight / Math.min(totalUnits, MAX_VISIBLE_UNITS)
+  return rows.map((row) => ({ ...row, height: row.units * unitHeight }))
 }
 
 export interface TimelineMonth {
@@ -224,7 +262,7 @@ function daysInMonth(year: number, month: number): number {
  * Escala da linha do tempo: meses de largura fixa, como no desenho de
  * referência, onde cada mês traz as semanas W1..W4.
  */
-export function buildTimelineScale(rows: TimelineRow[], monthWidth = 210): TimelineScale {
+export function buildTimelineScale(rows: TimelineRow[], availableWidth = 0): TimelineScale {
   let min = Number.POSITIVE_INFINITY
   let max = Number.NEGATIVE_INFINITY
   for (const row of rows) {
@@ -239,8 +277,7 @@ export function buildTimelineScale(rows: TimelineRow[], monthWidth = 210): Timel
 
   const first = new Date(min * 86400000)
   const last = new Date(max * 86400000)
-  const months: TimelineMonth[] = []
-  let x = 0
+  const periods: Omit<TimelineMonth, 'x' | 'width'>[] = []
   let year = first.getUTCFullYear()
   let month = first.getUTCMonth() + 1
   const lastYear = last.getUTCFullYear()
@@ -248,7 +285,7 @@ export function buildTimelineScale(rows: TimelineRow[], monthWidth = 210): Timel
 
   while (year < lastYear || (year === lastYear && month <= lastMonth)) {
     const days = daysInMonth(year, month)
-    months.push({
+    periods.push({
       key: year + '-' + String(month).padStart(2, '0'),
       label: MONTH_NAMES[month - 1],
       year,
@@ -256,10 +293,7 @@ export function buildTimelineScale(rows: TimelineRow[], monthWidth = 210): Timel
       startISO: dateFromDayIndex(Date.UTC(year, month - 1, 1) / 86400000),
       endISO: dateFromDayIndex(Date.UTC(year, month - 1, days) / 86400000),
       days,
-      x,
-      width: monthWidth,
     })
-    x += monthWidth
     month += 1
     if (month > 12) {
       month = 1
@@ -267,8 +301,22 @@ export function buildTimelineScale(rows: TimelineRow[], monthWidth = 210): Timel
     }
   }
 
+  // A largura acompanha a área disponível: até MAX_VISIBLE_MONTHS meses
+  // ocupam todo o espaço (compartilhado equitativamente); acima disso a
+  // linha do tempo passa a rolar na horizontal.
+  const monthWidth =
+    availableWidth > TIMELINE_RIGHT_PADDING && periods.length > 0
+      ? (availableWidth - TIMELINE_RIGHT_PADDING) / Math.min(periods.length, MAX_VISIBLE_MONTHS)
+      : DEFAULT_MONTH_WIDTH
+
+  const months: TimelineMonth[] = periods.map((period, index) => ({
+    ...period,
+    x: index * monthWidth,
+    width: monthWidth,
+  }))
+
   const height = rows.reduce((total, row) => total + row.height, 0)
-  return { months, width: x, height }
+  return { months, width: months.length * monthWidth, height }
 }
 
 /** Posição horizontal (px) de uma data na escala. */
@@ -299,6 +347,51 @@ export interface VisibleLink {
   source: string
   /** Id da atividade sucessora. */
   target: string
+}
+
+export interface LinkTargetBox {
+  id: string
+  /** Posição inicial da barra. */
+  x: number
+  /** Largura da barra. */
+  width: number
+  /** Posição vertical da linha. */
+  y: number
+  /** Altura da linha. */
+  height: number
+}
+
+/**
+ * Atividade sob o cursor quando se solta um elo de dependência.
+ *
+ * A tolerância existe porque a barra pode ter poucos dias de duração: exigir
+ * o pixel exato da barra inviabilizaria a criação de dependências entre
+ * atividades curtas. Procura a linha mais próxima na vertical e aceita o
+ * dropped perto da barra na horizontal.
+ */
+export function findLinkTarget(
+  boxes: ReadonlyArray<LinkTargetBox>,
+  x: number,
+  y: number,
+  options: { horizontal?: number; vertical?: number } = {},
+): string | null {
+  const horizontalTolerance = options.horizontal ?? 56
+  const verticalTolerance = options.vertical ?? 14
+
+  let best: LinkTargetBox | null = null
+  let bestDistance = Number.POSITIVE_INFINITY
+  for (const box of boxes) {
+    const top = box.y
+    const bottom = box.y + box.height
+    const distance = y < top ? top - y : y > bottom ? y - bottom : 0
+    if (distance < bestDistance) {
+      bestDistance = distance
+      best = box
+    }
+  }
+  if (!best || bestDistance > verticalTolerance) return null
+  if (x < best.x - horizontalTolerance || x > best.x + best.width + horizontalTolerance) return null
+  return best.id
 }
 
 /**

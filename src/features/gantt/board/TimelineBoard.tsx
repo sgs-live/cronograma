@@ -1,18 +1,22 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
+import { PENDING_BAR_OPACITY, withAlpha } from '@/domain/colors'
 import { todayISO } from '@/lib/dates'
 import {
   type TimelineRow,
   type TimelineScale,
+  TIMELINE_RIGHT_PADDING,
+  buildTimelineScale,
   dayIndex,
   dateFromDayIndex,
+  findLinkTarget,
+  fitTimelineRows,
   xOfDate,
   xOfEnd,
 } from '@/domain/timeline'
 
 export interface TimelineBoardProps {
   rows: TimelineRow[]
-  scale: TimelineScale
   /** Nome exibido no cabeçalho da coluna de atividades. */
   title: string
   selectedIds: string[]
@@ -30,12 +34,14 @@ export interface TimelineBoardProps {
   /** Cria uma dependência entre duas atividades. */
   onCreateLink: (sourceId: string, targetId: string) => void
   onDeleteLink: (id: string) => void
+  /** Abre os detalhes da atividade (clique no chip, sem arrasto). */
+  onOpenDetails: (id: string) => void
 }
 
 const MONTH_HEADER_HEIGHT = 30
 const WEEK_HEADER_HEIGHT = 26
 const HEADER_HEIGHT = MONTH_HEADER_HEIGHT + WEEK_HEADER_HEIGHT
-const TASK_BAR_HEIGHT = 12
+const TASK_BAR_HEIGHT = 16
 const SUBTASK_BAR_HEIGHT = 9
 const HANDLE_WIDTH = 8
 
@@ -45,6 +51,7 @@ interface DragState {
   mode: DragMode
   taskId: string
   originX: number
+  originY: number
   start: string
   end: string
   pointerX: number
@@ -66,17 +73,57 @@ interface RowBox {
  * tarefa atravessando a faixa e as subtarefas abaixo, mais claras).
  */
 export function TimelineBoard(props: TimelineBoardProps) {
-  const { rows, scale, title, selectedIds, collapsedIds, readonly, links } = props
+  const { rows, title, selectedIds, collapsedIds, readonly, links } = props
   const [drag, setDrag] = useState<DragState | null>(null)
   const dragRef = useRef<DragState | null>(null)
   const canvasRef = useRef<SVGSVGElement | null>(null)
+  const scrollRef = useRef<HTMLDivElement | null>(null)
+  const sideRef = useRef<HTMLDivElement | null>(null)
+  const [viewport, setViewport] = useState({ width: 0, height: 0, sideWidth: 0 })
 
   const selected = useMemo(() => new Set(selectedIds), [selectedIds])
+
+  // Mede a área disponível: o quadro ocupa todo o espaço da tela e o que
+  // sobra vira rolagem (horizontal nos meses, vertical nas linhas).
+  useEffect(() => {
+    const element = scrollRef.current
+    if (!element) return
+    const measure = () => {
+      // clientWidth/clientHeight já descontam as barras de rolagem.
+      const next = {
+        width: element.clientWidth,
+        height: element.clientHeight,
+        sideWidth: sideRef.current?.offsetWidth ?? 0,
+      }
+      setViewport((prev) =>
+        prev.width === next.width && prev.height === next.height && prev.sideWidth === next.sideWidth
+          ? prev
+          : next,
+      )
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+
+  // Linhas: crescem até ocuparem a altura disponível; acima do limite, rolam.
+  const fittedRows = useMemo(
+    () => fitTimelineRows(rows, viewport.height - HEADER_HEIGHT),
+    [rows, viewport.height],
+  )
+  // Meses: dividem a largura disponível; acima do limite, a linha do tempo rola.
+  // A margem de 2px evita que o conteúdo ultrapasse a área por fração de pixel
+  // (o que faria a barra de rolagem horizontal oscilar).
+  const scale = useMemo(
+    () => buildTimelineScale(fittedRows, Math.max(0, viewport.width - viewport.sideWidth - 2)),
+    [fittedRows, viewport.width, viewport.sideWidth],
+  )
 
   const { boxes, totalHeight } = useMemo(() => {
     const list: RowBox[] = []
     let y = 0
-    for (const row of rows) {
+    for (const row of fittedRows) {
       const start = row.start
       const end = row.end
       const x = start ? xOfDate(scale, start) : 0
@@ -85,9 +132,13 @@ export function TimelineBoard(props: TimelineBoardProps) {
       y += row.height
     }
     return { boxes: list, totalHeight: y }
-  }, [rows, scale])
+  }, [fittedRows, scale])
 
   const boxById = useMemo(() => new Map(boxes.map((box) => [box.id, box])), [boxes])
+
+  // Respiro à direita: o desenho do gráfico termina antes da borda, para que a
+  // barra e o ponto de dependência não fiquem cortados.
+  const contentWidth = scale.width + TIMELINE_RIGHT_PADDING
 
   const pointerPosition = useCallback((event: PointerEvent | React.PointerEvent): { x: number; y: number } => {
     const svg = canvasRef.current
@@ -104,6 +155,7 @@ export function TimelineBoard(props: TimelineBoardProps) {
         mode,
         taskId: box.id,
         originX: position.x,
+        originY: position.y,
         start: box.row.start,
         end: box.row.end,
         pointerX: position.x,
@@ -142,19 +194,23 @@ export function TimelineBoard(props: TimelineBoardProps) {
       const state = dragRef.current
       dragRef.current = null
       setDrag(null)
-      if (!state || state.mode !== 'link') return
+      if (!state) return
+
+      // Clique no chip (sem arrasto): abre os detalhes da atividade.
+      if (state.mode === 'move') {
+        const movedX = Math.abs(state.pointerX - state.originX)
+        const movedY = Math.abs(state.pointerY - state.originY)
+        if (movedX < 4 && movedY < 4) props.onOpenDetails(state.taskId)
+        return
+      }
+
+      if (state.mode !== 'link') return
 
       // Vínculo: a atividade sob o cursor é a sucessora.
       const position = pointerPosition(event)
-      const target = boxes.find(
-        (box) =>
-          position.y >= box.y &&
-          position.y <= box.y + box.height &&
-          position.x >= box.x &&
-          position.x <= box.x + box.width,
-      )
-      if (target && target.id !== state.taskId) {
-        props.onCreateLink(state.taskId, target.id)
+      const targetId = findLinkTarget(boxes, position.x, position.y)
+      if (targetId && targetId !== state.taskId) {
+        props.onCreateLink(state.taskId, targetId)
       }
     },
     [boxes, pointerPosition, props],
@@ -169,12 +225,12 @@ export function TimelineBoard(props: TimelineBoardProps) {
 
   return (
     <div className="cg-board">
-      <div className="cg-board-scroll">
+      <div className="cg-board-scroll" ref={scrollRef}>
         <div className="cg-board-inner">
           {/* Coluna de atividades */}
-          <div className="cg-board-side">
+          <div className="cg-board-side" ref={sideRef}>
             <div className="cg-board-side-head">{title}</div>
-            {rows.map((row) => {
+            {fittedRows.map((row) => {
               const isSelected = selected.has(row.id)
               return (
                 <div
@@ -213,7 +269,7 @@ export function TimelineBoard(props: TimelineBoardProps) {
 
           {/* Linha do tempo */}
           <div>
-            <div className="cg-board-scale" style={{ width: scale.width, height: HEADER_HEIGHT }}>
+            <div className="cg-board-scale" style={{ width: contentWidth, height: HEADER_HEIGHT }}>
               {scale.months.map((month) => (
                 <div
                   key={month.key}
@@ -242,7 +298,7 @@ export function TimelineBoard(props: TimelineBoardProps) {
             <svg
               ref={canvasRef}
               className="cg-board-canvas"
-              width={scale.width}
+              width={contentWidth}
               height={totalHeight}
               role="img"
               aria-label="Linha do tempo do cronograma"
@@ -283,22 +339,19 @@ export function TimelineBoard(props: TimelineBoardProps) {
                 ) : null}
               </g>
 
-              {/* Linha da tarefa: atravessa a faixa inteira */}
-              {boxes.map((box) => {
-                if (box.row.kind !== 'task') return null
-                return (
-                  <line
-                    key={'line-' + box.id}
-                    x1={0}
-                    y1={box.y + box.height / 2}
-                    x2={scale.width}
-                    y2={box.y + box.height / 2}
-                    className="cg-task-line"
-                  />
-                )
-              })}
+              {/* Linha de cada linha: atravessa a faixa inteira (tarefa e subtarefa) */}
+              {boxes.map((box) => (
+                <line
+                  key={'line-' + box.id}
+                  x1={0}
+                  y1={box.y + box.height / 2}
+                  x2={scale.width}
+                  y2={box.y + box.height / 2}
+                  className="cg-row-line"
+                />
+              ))}
 
-              {/* Elos de dependência entre subtarefas */}
+              {/* Elos de dependência entre subtarefas (desenhados sob as barras) */}
               <g>
                 {links.map((link) => {
                   const from = boxById.get(link.source)
@@ -310,23 +363,12 @@ export function TimelineBoard(props: TimelineBoardProps) {
                   const y2 = to.y + to.height / 2
                   const elbow = Math.max(x1 + 12, x2 - 12)
                   return (
-                    <g key={link.id}>
-                      <path
-                        d={'M ' + x1 + ' ' + y1 + ' H ' + elbow + ' V ' + y2 + ' H ' + x2}
-                        className="cg-elbow"
-                        stroke={from.row.color}
-                      />
-                      <circle
-                        cx={x1}
-                        cy={y1}
-                        r={3.5}
-                        fill={from.row.color}
-                        className="cg-link-handle"
-                        onClick={() => props.onDeleteLink(link.id)}
-                      >
-                        <title>Excluir dependência</title>
-                      </circle>
-                    </g>
+                    <path
+                      key={link.id}
+                      d={'M ' + x1 + ' ' + y1 + ' H ' + elbow + ' V ' + y2 + ' H ' + x2}
+                      className="cg-elbow"
+                      stroke={from.row.color}
+                    />
                   )
                 })}
               </g>
@@ -346,7 +388,10 @@ export function TimelineBoard(props: TimelineBoardProps) {
                   return (
                     <g key={row.id} className="cg-bar-group">
                       {isTask && row.label ? (
-                        <text x={box.x} y={box.y + 12} className="cg-bar-label">
+                        // O responsável acompanha a barra (e não o topo da linha):
+                        // com as linhas de altura dinâmica, a distância entre o
+                        // texto e a barra mudaria a cada redimensionamento.
+                        <text x={box.x} y={Math.max(barY - 3, box.y + 10)} className="cg-bar-label">
                           {row.label}
                         </text>
                       ) : null}
@@ -358,22 +403,22 @@ export function TimelineBoard(props: TimelineBoardProps) {
                         height={barHeight}
                         rx={barHeight / 2}
                         className={'cg-bar' + (isSelected ? ' cg-bar-selected' : '')}
-                        fill={row.color}
+                        fill={withAlpha(row.color, PENDING_BAR_OPACITY)}
                         onPointerDown={(event) => {
                           props.onSelect(row.id)
                           beginDrag('move', box, event)
                         }}
                         onDoubleClick={() => props.onOpenTask(row.id)}
                       />
-                      {progress < 100 ? (
+                      {/* Parte concluída: sólida, sobre a barra translúcida. */}
+                      {progress > 0 ? (
                         <rect
-                          x={box.x + doneWidth}
+                          x={box.x}
                           y={barY}
-                          width={Math.max(box.width - doneWidth, 0)}
+                          width={Math.max(doneWidth, 0)}
                           height={barHeight}
                           rx={barHeight / 2}
                           fill={row.color}
-                          opacity={0.45}
                           pointerEvents="none"
                         />
                       ) : null}
@@ -419,6 +464,7 @@ export function TimelineBoard(props: TimelineBoardProps) {
                                 mode: 'link',
                                 taskId: box.id,
                                 originX: position.x,
+                                originY: position.y,
                                 start: row.start ?? '',
                                 end: row.end ?? '',
                                 pointerX: position.x,
@@ -433,6 +479,35 @@ export function TimelineBoard(props: TimelineBoardProps) {
                           </circle>
                         </>
                       )}
+                    </g>
+                  )
+                })}
+              </g>
+
+              {/* Pontos que desfazem a dependência (acima das barras, para receber o clique) */}
+              <g>
+                {readonly
+                  ? null
+                  : links.map((link) => {
+                  const from = boxById.get(link.source)
+                  if (!from) return null
+                  const x1 = from.x + from.width
+                  const y1 = from.y + from.height / 2
+                  return (
+                    <g key={'handle-' + link.id} className="cg-link-group">
+                      {/* Área de clique maior que o ponto visível */}
+                      <circle
+                        cx={x1}
+                        cy={y1}
+                        r={12}
+                        className="cg-link-hit"
+                        onClick={() => props.onDeleteLink(link.id)}
+                      >
+                        <title>Excluir dependência</title>
+                      </circle>
+                      <circle cx={x1} cy={y1} r={3.5} fill={from.row.color} className="cg-link-handle">
+                        <title>Excluir dependência</title>
+                      </circle>
                     </g>
                   )
                 })}

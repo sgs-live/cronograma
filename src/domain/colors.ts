@@ -23,6 +23,14 @@ export const TASK_PALETTE = [
 /** Cor usada quando a atividade não tem cor definida. */
 export const NEUTRAL_TASK_COLOR = '#64748b'
 
+/**
+ * Opacidade da parte pendente da barra.
+ *
+ * A barra é pintada em duas camadas: a parte concluída, sólida, e a parte
+ * pendente, na mesma cor com esta opacidade (o fundo aparece por baixo).
+ */
+export const PENDING_BAR_OPACITY = 0.45
+
 const HEX_COLOR = /^#[0-9a-f]{6}$/i
 
 /** Valida uma cor no formato hexadecimal usado pelo banco. */

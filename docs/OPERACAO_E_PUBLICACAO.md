@@ -85,24 +85,28 @@ Checklist de validação manual (requer acesso a uma caixa de entrada cadastrada
 
 ### Como aplicar novas migrações
 
-1. Criar o arquivo em `supabase/migrations/<timestamp>_<nome>.sql`.
-2. Registrar no histórico do CLI as versões já aplicadas fora dele: `supabase migration repair --status applied <versões>`. Sem isso, `supabase db push` aborta com “Remote migration versions not found in local migrations directory”, porque o banco compartilhado carrega as versões de migração de outros sistemas, que não existem no diretório local.
-3. Aplicar de forma transacional via API de gerenciamento (endpoint `POST /v1/projects/<ref>/database/query` com `BEGIN; <sql>; COMMIT;` e token do CLI). O token do CLI fica no Gerenciador de Credenciais do Windows, no alvo `Supabase CLI:supabase`.
-4. Registrar a nova versão no histórico do CLI: `supabase migration repair --status applied <timestamp>`.
-5. Rodar `NOTIFY pgrst, 'reload schema'` (ou incluir na migração).
+O projeto Supabase é compartilhado e o histórico remoto de migrações tem centenas de versões de outros sistemas, que não existem no diretório local. Por isso `supabase db push` aborta com “Remote migration versions not found in local migrations directory”. O procedimento em uso faz o CLI espelhar esse histórico numa área temporária:
+
+1. Criar o arquivo em `supabase/migrations/<timestamp>_<nome>.sql` (com `NOTIFY pgrest, 'reload schema'` ao final).
+2. Montar a área temporária: copiar `supabase/.temp/{project-ref,linked-project.json,pooler-url,postgres-version}` e criar um arquivo **vazio** para cada versão remota do histórico (`supabase migration list` → coluna *Remote*), além da migração nova.
+3. Conferir o plano: `supabase db push --workdir <temporário> --dry-run` — deve listar **apenas** a migração nova.
+4. Aplicar: `supabase db push --workdir <temporário>` (o CLI conecta pelo pooler; o host direto `db.<ref>.supabase.co` só resolve em IPv6).
+5. Remover a área temporária.
 6. Regerar tipos: `supabase gen types typescript --project-id rdkvvigjmowtvhxqlrnp --schema gantt > src/types/database.types.ts`.
 7. Reexecutar as suítes SQL (ver abaixo) e `npm run check`.
+
+> Alternativa histórica: registrar as versões já aplicadas com `supabase migration repair --status applied <versões>` e aplicar o SQL pela API de gerenciamento (`POST /v1/projects/<ref>/database/query` com `BEGIN; … COMMIT;` e o token do CLI, que fica no Gerenciador de Credenciais do Windows, no alvo `Supabase CLI:supabase`).
 
 ## Testes
 
 ### Domínio (`npm test`)
 
 ```bash
-npm test        # tsx scripts/check-domain.ts — 15 grupos de testes
+npm test        # tsx scripts/check-domain.ts — 29 grupos de testes
 npm run check   # lint + build + testes de domínio
 ```
 
-Cobre: utilitários de data sem fuso; mapeamento de tarefas/resumo/marcos/cores para o SVAR; patch de `update-task` (arrastar, redimensionar, progresso, texto, resumo, marco); `applyMoveTask`/`applyIndentTask`; subárvore/posição/ordenação; detecção de duplicidade e ciclos de dependência; mapeamento de composição (grupos, namespace, visibilidade, cores, dependências internas, recolhimento); cor por grupo (parte concluída sólida, parte pendente translúcida, marcos, atividade sem grupo) e independência entre grupo e hierarquia.
+Cobre: utilitários de data sem fuso; mapeamento de tarefas/resumo/marcos/cores para o SVAR; `applyMoveTask`/`applyIndentTask`/`applyReparentTask`; movimentação e redimensionamento no tempo; subárvore/posição/ordenação; detecção de duplicidade e ciclos de dependência; mapeamento de composição (grupos, namespace, visibilidade, cores, dependências internas, recolhimento); escala e linhas da linha do tempo (dimensionamento dinâmico, respiro à direita, alvo do elo); normalização do responsável (`NULL` quando vazio); selo de status derivado do progresso; rollup de progresso da tarefa; cor por atividade (parte concluída sólida, parte pendente translúcida).
 
 
 ### Suítes SQL
@@ -121,11 +125,11 @@ Resultado da última execução (Fase 6): `phase2_rls_test.sql` 64/64, `phase4_d
 Consultas úteis:
 
 ```sql
--- RLS habilitado nas 8 tabelas e contagem de políticas
+-- RLS habilitado nas 9 tabelas e contagem de políticas
 select c.relname, c.relrowsecurity
   from pg_class c join pg_namespace n on n.oid = c.relnamespace
  where n.nspname = 'gantt' and c.relkind = 'r' order by 1;
-select count(*) from pg_policies where schemaname = 'gantt';        -- 26
+select count(*) from pg_policies where schemaname = 'gantt';        -- 30
 -- Funções sem execução pública e sem grants para anon
 select count(*) from information_schema.routine_privileges
  where routine_schema = 'gantt' and grantee = 'PUBLIC';            -- 0
@@ -146,6 +150,9 @@ select count(*) from auth.users u
 | “Alterações pendentes” não somem | Verificar conexão; o autosave reenvia ao voltar `online` ou em “Tentar novamente”. Detalhes em `Configuração de rede` do navegador. |
 | Nome no dashboard não aparece | Verificar `gantt.profiles` do usuário; o gatilho em `auth.users` mantém o perfil; rodar o backfill se necessário. |
 | Composição não exibe um cronograma | O cronograma pode estar oculto (olho) ou sem atividades; grupos sem tarefas não são desenhados. |
+| Aviso “Dados inválidos: verifique datas, nome, responsável e progresso da atividade” ao salvar | O banco recusou a linha (`tasks_responsible_name_check` exige `NULL` ou 1–200 caracteres; idem para datas, nome e progresso). O responsável em branco é gravado como `NULL` pelo app; se o aviso persistir, a atividade tem dado inválido no banco. |
+| Anotação não aparece no modal | A lista vem de `gantt.annotations` (somente o autor edita/exclui); conferir se a atividade existe e se o usuário é editor do cronograma. |
+| Elos de dependência somem ao recarregar | O salvamento grava atividades e dependências em fases independentes; se o aviso de erro continuar no cabeçalho, a dependência não foi gravada. |
 | Erro `401` ao usar chave `sb_publishable_...` | Comportamento observado neste projeto; usar a chave `anon` legada já configurada. |
 
 ## Manutenção e propriedade

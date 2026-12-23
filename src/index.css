@@ -153,6 +153,11 @@
   overflow: auto;
   height: 100%;
   min-height: 0;
+  /* O contêiner de rolagem segue a largura do quadro (e não a do conteúdo):
+     medir a área disponível e, ao mesmo tempo, deixar o conteúdo definir a
+     largura do contêiner cria um laço de medição que encolhe o gráfico. */
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .cg-board-inner {
@@ -272,6 +277,9 @@
 
 .cg-board-canvas {
   display: block;
+  /* O desenho pode passar da borda do SVG (punhos de redimensionamento à
+     esquerda): sem isso, o punho da primeira barra fica cortado. */
+  overflow: visible;
 }
 
 /* Barras e linhas */
@@ -290,7 +298,8 @@
   font-weight: 500;
 }
 
-.cg-task-line {
+/* Linha que atravessa a faixa em cada linha do quadro (tarefa e subtarefa). */
+.cg-row-line {
   stroke: var(--cg-task-line);
   stroke-width: 1;
 }
@@ -321,6 +330,25 @@
 
 .cg-link-handle {
   cursor: pointer;
+  /* O clique é tratado pela área maior (.cg-link-hit); o ponto visível não intercepta. */
+  pointer-events: none;
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 0.12s ease;
+}
+
+/* Área de clique do ponto que desfaz a dependência (invisível, maior que o ponto). */
+.cg-link-hit {
+  fill: transparent;
+  cursor: pointer;
+  /* Garante que a área receba o clique mesmo com o preenchimento transparente. */
+  pointer-events: all;
+}
+
+/* Ao passar o mouse, o ponto cresce e sinaliza a exclusão. */
+.cg-link-group:hover .cg-link-handle {
+  transform: scale(1.8);
+  fill: #f5636d;
 }
 
 .cg-bar-handle {
@@ -336,4 +364,587 @@
 
 .cg-bar-group:hover .cg-link-create {
   opacity: 1;
+}
+
+
+/* =============================================================================
+ * Modal de detalhes da atividade (caderno em espiral)
+ * ============================================================================= */
+.tdm-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(6, 15, 32, 0.72);
+  /* O Gantt ao fundo escurece e desfoca enquanto o modal está aberto. */
+  backdrop-filter: blur(5px);
+}
+
+.tdm-modal {
+  position: relative;
+  display: flex;
+  width: min(1400px, 100%);
+  max-height: 92vh;
+  /* Faixa da encadernação: as argolas ficam FORA da folha, como no desenho. */
+  padding-left: 64px;
+  color: #16233c;
+}
+
+/* Encadernação lateral: argolas metálicas repetidas na margem da folha */
+.tdm-spine {
+  position: absolute;
+  inset: 0 auto 0 0;
+  /* Acima da folha: o fio da argola vem da encadernação para a página. */
+  z-index: 2;
+  width: 92px;
+  pointer-events: none;
+  background-image: url('/assets/notebook/espiral-unidade.svg');
+  background-repeat: repeat-y;
+  background-position: left top;
+  background-size: 92px 37px;
+}
+
+.tdm-body {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  /* Margem esquerda: encadernação + gutter curto. */
+  padding: 22px 34px 16px 52px;
+  /* O modal não rola: só a lista de anotações rola. */
+  overflow: hidden;
+  border-radius: 16px;
+  /* Papel marfim com a granulação do kit visual. */
+  background-color: #f7f4ec;
+  background-image: url('/assets/notebook/textura-papel.svg');
+  background-size: 320px 320px;
+  background-repeat: repeat;
+  box-shadow: 0 32px 90px rgba(3, 10, 25, 0.6);
+}
+
+/* Cabeçalho */
+.tdm-head {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.tdm-head-icon {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #6d28d9;
+  color: #fff;
+}
+
+.tdm-svg-clipboard {
+  width: 28px;
+  height: 28px;
+}
+
+.tdm-title {
+  font-size: 25px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: #16233c;
+}
+
+.tdm-close {
+  margin-left: auto;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: #eceff3;
+  color: #16233c;
+  transition: background-color 0.15s ease;
+}
+
+.tdm-close:hover {
+  background: #dfe4ea;
+}
+
+.tdm-close svg {
+  width: 20px;
+  height: 20px;
+}
+
+.tdm-rule {
+  height: 1px;
+  margin: 13px 0;
+  background: #d8d3cb;
+}
+
+/* Início, fim, responsável e status */
+.tdm-facts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 18px;
+}
+
+.tdm-fact {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.tdm-fact-label {
+  display: block;
+  font-size: 13px;
+  line-height: 1.3;
+  color: #16233c;
+}
+
+.tdm-fact-value {
+  display: block;
+  font-size: 17px;
+  font-weight: 700;
+  color: #16233c;
+}
+
+.tdm-fact-sep {
+  width: 1px;
+  height: 36px;
+  background: #d8d3cb;
+}
+
+.tdm-svg-calendar,
+.tdm-svg-user {
+  width: 30px;
+  height: 30px;
+  color: #1d4ed8;
+}
+
+.tdm-status {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.tdm-status-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.tdm-status-progress {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.tdm-status-done {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.tdm-status-idle {
+  background: #eceff3;
+  color: #64748b;
+}
+
+/* Descrição */
+.tdm-section-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #16233c;
+}
+
+.tdm-svg-file,
+.tdm-svg-chat {
+  width: 24px;
+  height: 24px;
+  color: #1d4ed8;
+}
+
+.tdm-description-text {
+  margin-top: 6px;
+  max-width: 72ch;
+  max-height: 24vh;
+  overflow-y: auto;
+  font-size: 15px;
+  line-height: 1.5;
+  color: #16233c;
+}
+
+/* Anotações */
+.tdm-body > * {
+  flex-shrink: 0;
+}
+
+.tdm-notes {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.tdm-notes > * {
+  flex-shrink: 0;
+}
+
+.tdm-notes-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 0 0 10px;
+}
+
+.tdm-empty,
+.tdm-error {
+  padding: 12px 0;
+  font-size: 15px;
+  color: #64748b;
+}
+
+.tdm-error {
+  color: #b91c1c;
+}
+
+.tdm-timeline {
+  position: relative;
+  padding-left: 28px;
+  /* Altura pelo conteudo, com teto: o scroll so aparece se houver
+     anotacoes demais e o modal nunca cresce alem da tela. */
+  flex: 0 1 auto;
+  max-height: 214px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #c3ccd8 transparent;
+  padding-right: 6px;
+}
+
+.tdm-timeline::before {
+  content: '';
+  position: absolute;
+  left: 7px;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  background: #1d4ed8;
+}
+
+.tdm-note {
+  position: relative;
+  margin-bottom: 10px;
+}
+
+.tdm-note-dot {
+  position: absolute;
+  left: -27px;
+  top: 21px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #1d4ed8;
+}
+
+.tdm-note-card {
+  padding: 10px 14px;
+  border: 1px solid #e7e1d8;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
+}
+
+.tdm-note-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.tdm-avatar {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.tdm-note-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+  color: #16233c;
+}
+
+.tdm-note-bar {
+  color: #9aa4b2;
+}
+
+.tdm-note-date {
+  color: #3d4a5c;
+}
+
+.tdm-note-text {
+  margin: 4px 0 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: #16233c;
+}
+
+.tdm-menu-wrap {
+  position: relative;
+  margin-left: auto;
+}
+
+.tdm-note-menu {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #eceff3;
+  color: #334155;
+  transition: background-color 0.15s ease;
+}
+
+.tdm-note-menu:hover {
+  background: #dfe4ea;
+}
+
+.tdm-svg-more {
+  width: 18px;
+  height: 18px;
+}
+
+.tdm-menu {
+  position: absolute;
+  right: 0;
+  top: 42px;
+  z-index: 20;
+  min-width: 180px;
+  padding: 6px;
+  border: 1px solid #e7e1d8;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.2);
+}
+
+.tdm-menu button {
+  display: block;
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 8px;
+  text-align: left;
+  font-size: 14px;
+  color: #16233c;
+  transition: background-color 0.15s ease;
+}
+
+.tdm-menu button:hover {
+  background: #f1f3f6;
+}
+
+.tdm-menu .tdm-menu-danger {
+  color: #b91c1c;
+}
+
+.tdm-note-edit {
+  margin: 10px 0 0;
+}
+
+.tdm-note-textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1.5px solid #b9c2ce;
+  border-radius: 10px;
+  background: #fff;
+  font-size: 15px;
+  line-height: 1.5;
+  color: #16233c;
+  resize: vertical;
+  outline: none;
+}
+
+.tdm-note-textarea:focus {
+  border-color: #1d4ed8;
+}
+
+.tdm-note-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+/* Campo de nova anotação */
+.tdm-composer {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  /* Deixa a coluna do tinteiro livre: o campo encosta no tinteiro. */
+  padding: 14px 0 4px 36px;
+}
+
+.tdm-input {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 16px;
+  border: 1.5px solid #b9c2ce;
+  border-radius: 999px;
+  background: #fff;
+}
+
+.tdm-input:focus-within {
+  border-color: #1d4ed8;
+}
+
+.tdm-svg-pencil {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  color: #64748b;
+}
+
+.tdm-input input {
+  width: 100%;
+  background: transparent;
+  font-size: 15px;
+  color: #16233c;
+  outline: none;
+}
+
+.tdm-input input::placeholder {
+  color: #8a94a3;
+}
+
+.tdm-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border-radius: 12px;
+  background: #1d4ed8;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  transition: background-color 0.15s ease, opacity 0.15s ease;
+}
+
+.tdm-btn-primary:hover {
+  background: #1e40af;
+}
+
+.tdm-btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.tdm-btn-ghost {
+  padding: 10px 16px;
+  border-radius: 10px;
+  border: 1.5px solid #b9c2ce;
+  background: transparent;
+  color: #16233c;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.tdm-svg-send {
+  width: 18px;
+  height: 18px;
+}
+
+/* Rodapé */
+.tdm-footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  /* Alinha com o campo, à direita do tinteiro. */
+  padding: 10px 0 0 36px;
+  font-size: 13px;
+  color: #3d4a5c;
+}
+
+.tdm-svg-clock {
+  width: 18px;
+  height: 18px;
+  color: #1d4ed8;
+}
+
+/* Decoração: tinteiro ao pé da folha, à esquerda do campo e do rodapé. */
+.tdm-quill {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  width: 72px;
+  height: 110px;
+  object-fit: contain;
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+@media (max-width: 1024px) {
+  .tdm-modal {
+    padding-left: 46px;
+  }
+
+  .tdm-spine {
+    width: 68px;
+    background-size: 68px 27px;
+  }
+
+  .tdm-body {
+    padding: 24px 26px 22px 52px;
+  }
+
+  .tdm-quill {
+    width: 68px;
+    height: 105px;
+    opacity: 0.35;
+  }
+}
+
+@media (max-width: 640px) {
+  .tdm-modal {
+    padding-left: 30px;
+  }
+
+  .tdm-spine {
+    width: 46px;
+    background-size: 46px 18px;
+  }
+
+  .tdm-body {
+    padding: 22px 20px 20px 40px;
+  }
+
+  .tdm-title {
+    font-size: 22px;
+  }
+
+  .tdm-quill {
+    display: none;
+  }
 }

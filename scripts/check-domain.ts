@@ -2,14 +2,19 @@ import assert from 'node:assert/strict'
 import { buildSvarLinks, buildSvarTasks } from '../src/features/gantt/svar/mapping'
 import { buildCompositionDataset, groupNodeId, taskNodeId } from '../src/features/gantt/svar/compositionMapping'
 import { COMPOSITION_COLUMNS, hasFlexibleColumnLast } from '../src/features/gantt/svar/columns'
-import { applyIndentTask, applyMovePeriod, applyMoveTask, applyReparentTask, applyResizePeriod, collectSubtreeIds, computeEffectiveRanges, listParentCandidates, nextPosition, planTaskDeletion, sortTasksParentsFirst } from '../src/domain/tasks'
+import { applyIndentTask, applyMovePeriod, applyMoveTask, applyReparentTask, applyResizePeriod, collectSubtreeIds, computeEffectiveProgress, computeEffectiveRanges, listParentCandidates, nextPosition, planTaskDeletion, sortTasksParentsFirst } from '../src/domain/tasks'
 import { NEUTRAL_TASK_COLOR } from '../src/domain/colors'
 import { hasDependency, wouldCreateDependencyCycle } from '../src/domain/dependencies'
+import { normalizeResponsibleName } from '../src/domain/responsible'
+import { executionStatus } from '../src/domain/taskStatus'
 import { addDays, addDaysISO, formatISODate, parseISODate, svarDateToISO, todayISO } from '../src/lib/dates'
 import {
+  TIMELINE_RIGHT_PADDING,
   buildTimelineRows,
   buildTimelineScale,
   buildVisibleLinks,
+  findLinkTarget,
+  fitTimelineRows,
   lightenColor,
   xOfDate,
 } from '../src/domain/timeline'
@@ -246,6 +251,31 @@ check('hierarquia: candidatos a pai excluem a própria descendência e seguem a 
   assert.deepEqual(withoutT1.map((c) => c.id), ['p1', 't2', 'm1', 'r1'])
 })
 
+check('progresso: o chip da tarefa resume o das subtarefas', () => {
+  const tree: TaskRow[] = [
+    baseTask({ id: 'p', name: 'Tarefa', progress: 100 }),
+    baseTask({ id: 'p1', parent_id: 'p', name: 'A', progress: 100 }),
+    baseTask({ id: 'p2', parent_id: 'p', name: 'B', progress: 0 }),
+    baseTask({ id: 'p3', parent_id: 'p', name: 'C', progress: 50 }),
+    baseTask({ id: 's', name: 'Sem filhas', progress: 40 }),
+  ]
+
+  const progresses = computeEffectiveProgress(tree)
+  // A tarefa com filhas mostra a média do progresso delas (100 + 0 + 50)/3.
+  assert.equal(progresses.get('p'), 50)
+  assert.equal(progresses.get('p1'), 100)
+  assert.equal(progresses.get('p2'), 0)
+  assert.equal(progresses.get('p3'), 50)
+  // Sem filhas, vale o próprio progresso.
+  assert.equal(progresses.get('s'), 40)
+
+  // O quadro usa o progresso efetivo na linha.
+  const rows = buildTimelineRows(tree)
+  assert.equal(rows[0].progress, 50)
+  assert.equal(rows[1].progress, 100)
+  assert.equal(rows[4].progress, 40)
+})
+
 check('cor: a cor pertence à tarefa e as subtarefas usam o tom claro dela', () => {
   const tree: TaskRow[] = [
     baseTask({ id: 'root', name: 'Tarefa', color: '#16a34a', progress: 100 }),
@@ -470,6 +500,45 @@ check('linha do tempo: escala em meses com quatro semanas cada', () => {
   assert.equal(scale.width, scale.months.length * scale.months[0].width)
 })
 
+check('linha do tempo: a escala ocupa a largura disponível e rola além de 8 meses', () => {
+  const rows = buildTimelineRows(boardTasks)
+  // Três meses: dividem a largura disponível, deixando o respiro à direita.
+  const fitted = buildTimelineScale(rows, 1500)
+  assert.equal(fitted.months.length, 3)
+  assert.equal(fitted.months[0].width, (1500 - TIMELINE_RIGHT_PADDING) / 3)
+  assert.equal(fitted.width, 1500 - TIMELINE_RIGHT_PADDING)
+
+  // Doze meses: no máximo 8 cabem; o resto vira rolagem horizontal.
+  const longRows = buildTimelineRows([
+    baseTask({ id: 'l1', name: 'Longa', start_date: '2026-01-05', end_date: '2026-12-20' }),
+  ])
+  const long = buildTimelineScale(longRows, 1600)
+  assert.equal(long.months.length, 12)
+  assert.equal(long.months[0].width, (1600 - TIMELINE_RIGHT_PADDING) / 8)
+  assert.ok(long.width > 1600 - TIMELINE_RIGHT_PADDING, 'com 12 meses a linha do tempo deve ser mais larga que a área')
+})
+
+check('linha do tempo: as linhas ocupam a altura e rolam além de 25 unidades', () => {
+  const rows = buildTimelineRows(boardTasks)
+  // boardTasks: 2 tarefas (2 unidades cada) + 3 subtarefas = 7 unidades.
+  const fitted = fitTimelineRows(rows, 700)
+  const total = fitted.reduce((sum, row) => sum + row.height, 0)
+  assert.equal(Math.round(total), 700)
+  // A tarefa vale duas unidades; a subtarefa, uma.
+  assert.equal(fitted[0].height, fitted[1].height * 2)
+
+  // Acima de 25 unidades: a altura de referência é mantida e a área rola.
+  const many = buildTimelineRows(
+    Array.from({ length: 30 }, (_, index) =>
+      baseTask({ id: 'm' + index, name: 'Atividade ' + index, position: index }),
+    ),
+  )
+  const scrolled = fitTimelineRows(many, 650)
+  const scrolledTotal = scrolled.reduce((sum, row) => sum + row.height, 0)
+  assert.ok(scrolledTotal > 650, 'com 30 linhas a área deve ser mais alta que a área visível')
+  assert.equal(Math.round(scrolled[0].height), Math.round((650 / 25) * 2))
+})
+
 check('linha do tempo: posição horizontal das datas', () => {
   const rows = buildTimelineRows(boardTasks)
   const scale = buildTimelineScale(rows)
@@ -514,4 +583,45 @@ check('linha do tempo: redimensionar altera o período próprio da atividade', (
   assert.equal(invalid.changed[0].start_date, '2026-01-10')
   assert.equal(invalid.changed[0].end_date, '2026-01-25')
 })
+// ---------- Responsável ----------
+check('responsável: vazio vira NULL (o banco recusa string vazia)', () => {
+  // O banco aceita NULL ou um texto de 1 a 200 caracteres: string vazia viola
+  // a restrição e derruba o salvamento da atividade e das dependências.
+  assert.equal(normalizeResponsibleName(''), null)
+  assert.equal(normalizeResponsibleName('   '), null)
+  assert.equal(normalizeResponsibleName(null), null)
+  assert.equal(normalizeResponsibleName(undefined), null)
+  assert.equal(normalizeResponsibleName('  Bob Johnson '), 'Bob Johnson')
+})
+
+// ---------- Status da execução ----------
+check('status: o selo da execução deriva do progresso', () => {
+  assert.equal(executionStatus(0).label, 'Não iniciada')
+  assert.equal(executionStatus(45).label, 'Em andamento')
+  assert.equal(executionStatus(99).label, 'Em andamento')
+  assert.equal(executionStatus(100).label, 'Concluída')
+  assert.equal(executionStatus(100).className, 'tdm-status-done')
+})
+
+// ---------- Alvo do elo de dependência ----------
+check('elo: o alvo aceita o dropped perto da barra mesmo em barras curtas', () => {
+  const boxes = [
+    { id: 'b1', x: 100, width: 300, y: 0, height: 46 },
+    { id: 'b1a', x: 100, width: 30, y: 46, height: 26 },
+    { id: 'b1b', x: 140, width: 30, y: 72, height: 26 },
+  ]
+
+  // Dentro da barra: alvo imediato.
+  assert.equal(findLinkTarget(boxes, 150, 80), 'b1b')
+  // Perto da barra (barras de poucos dias são difíceis de acertar).
+  assert.equal(findLinkTarget(boxes, 175, 82), 'b1b')
+  assert.equal(findLinkTarget(boxes, 110, 55), 'b1a')
+  // Longe demais: não há alvo.
+  assert.equal(findLinkTarget(boxes, 400, 82), null)
+  // Linha muito distante na vertical: não há alvo.
+  assert.equal(findLinkTarget(boxes, 150, 300), null)
+  // Fora de qualquer linha: não há alvo.
+  assert.equal(findLinkTarget([], 150, 80), null)
+})
+
 console.log('Todos os ' + passed + ' grupos de testes de domínio passaram.')

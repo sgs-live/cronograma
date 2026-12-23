@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { sortTasksParentsFirst } from '@/domain/tasks'
+import { normalizeResponsibleName } from '@/domain/responsible'
 import { deleteDependencies, upsertDependencies, type DependencyWrite } from '@/services/dependencies'
 import { deleteTasks, upsertTasks, type TaskWrite } from '@/services/tasks'
 import type { DependencyRow, TaskRow } from '@/types/domain'
@@ -46,7 +47,8 @@ function toTaskWrite(task: TaskRow): TaskWrite {
     color: task.color,
     position: task.position,
     is_milestone: task.is_milestone,
-    responsible_name: task.responsible_name,
+    // Vazio quebra a restrição do banco (`tasks_responsible_name_check`).
+    responsible_name: normalizeResponsibleName(task.responsible_name),
   }
 }
 
@@ -73,8 +75,14 @@ export function describeSaveError(err: unknown): string {
   if (message.toLowerCase().includes('row-level security')) {
     return 'Você não tem permissão para alterar este cronograma.'
   }
+  if (message.toLowerCase().includes('tasks_responsible_name_check')) {
+    return 'O responsável da atividade não pode ficar em branco: preencha o campo "Responsável" ou apague o texto dele.'
+  }
   if (message.toLowerCase().includes('violates check constraint')) {
-    return 'Dados inválidos: verifique datas, nome e progresso da atividade.'
+    return 'Dados inválidos: verifique datas, nome, responsável e progresso da atividade.'
+  }
+  if (message.toLowerCase().includes('foreign key')) {
+    return 'Não foi possível ligar as atividades: uma delas ainda não está salva no banco. Salve as atividades e tente de novo.'
   }
   if (message.toLowerCase().includes('failed to fetch') || message.toLowerCase().includes('network')) {
     return 'Falha de conexão. As alterações pendentes serão reenviadas.'
@@ -141,50 +149,72 @@ export function useScheduleAutosave(): ScheduleAutosave {
     }
     pendingRef.current = createEmptyPending()
 
+    const taskDeleteIds = [...snapshot.taskDeletes]
+    const deletedTaskSet = new Set(taskDeleteIds)
+
+    // Grava as alterações antes de excluir: quando uma atividade é excluída e as
+    // subtarefas sobem de nível (parent_id = null), o ON DELETE CASCADE do banco
+    // não pode mais alcançá-las.
+    const tasksToUpsert = [...snapshot.taskUpserts.values()].filter((task) => !deletedTaskSet.has(task.id))
+    const dependenciesToUpsert = [...snapshot.dependencyUpserts.values()].filter(
+      (dep) => !deletedTaskSet.has(dep.predecessor_id) && !deletedTaskSet.has(dep.successor_id),
+    )
+
+    let firstError: unknown = null
+
+    // Fase 1 — atividades.
     try {
-      const taskDeleteIds = [...snapshot.taskDeletes]
-      const deletedTaskSet = new Set(taskDeleteIds)
-
-      // Grava as alterações antes de excluir: quando uma atividade é excluída e as
-      // subtarefas sobem de nível (parent_id = null), o ON DELETE CASCADE do banco
-      // não pode mais alcançá-las.
-      const tasksToUpsert = [...snapshot.taskUpserts.values()].filter((task) => !deletedTaskSet.has(task.id))
       await upsertTasks(sortTasksParentsFirst(tasksToUpsert).map(toTaskWrite))
-
       await deleteTasks(taskDeleteIds)
-      await deleteDependencies([...snapshot.dependencyDeletes])
-
-      const dependenciesToUpsert = [...snapshot.dependencyUpserts.values()].filter(
-        (dep) => !deletedTaskSet.has(dep.predecessor_id) && !deletedTaskSet.has(dep.successor_id),
-      )
-      await upsertDependencies(dependenciesToUpsert.map(toDependencyWrite))
-
-      savingRef.current = false
-      if (!isPendingEmpty(pendingRef.current)) {
-        scheduleFlush(250)
-      } else {
-        setStatus('saved')
-      }
+      const pending = pendingRef.current
+      taskDeleteIds.forEach((id) => pending.taskDeletes.delete(id))
+      tasksToUpsert.forEach((task) => {
+        // Só remove da fila se não houver uma alteração mais recente da mesma atividade.
+        if (pending.taskUpserts.get(task.id) === task) pending.taskUpserts.delete(task.id)
+      })
     } catch (err) {
-      savingRef.current = false
+      firstError = err
       // Devolve o snapshot para a fila (operações idempotentes), sem sobrescrever alterações mais recentes.
       const pending = pendingRef.current
-      snapshot.taskDeletes.forEach((id) => {
+      taskDeleteIds.forEach((id) => {
         pending.taskUpserts.delete(id)
         pending.taskDeletes.add(id)
       })
-      snapshot.taskUpserts.forEach((task, id) => {
-        if (!pending.taskDeletes.has(id) && !pending.taskUpserts.has(id)) pending.taskUpserts.set(id, task)
+      tasksToUpsert.forEach((task) => {
+        if (!pending.taskDeletes.has(task.id) && !pending.taskUpserts.has(task.id)) pending.taskUpserts.set(task.id, task)
       })
+    }
+
+    // Fase 2 — dependências. Roda mesmo que a fase 1 tenha falhado: uma
+    // atividade inválida não pode impedir a gravação dos elos de dependência.
+    try {
+      await deleteDependencies([...snapshot.dependencyDeletes])
+      await upsertDependencies(dependenciesToUpsert.map(toDependencyWrite))
+      const pending = pendingRef.current
+      snapshot.dependencyDeletes.forEach((id) => pending.dependencyDeletes.delete(id))
+      dependenciesToUpsert.forEach((dep) => {
+        if (pending.dependencyUpserts.get(dep.id) === dep) pending.dependencyUpserts.delete(dep.id)
+      })
+    } catch (err) {
+      if (!firstError) firstError = err
+      const pending = pendingRef.current
       snapshot.dependencyDeletes.forEach((id) => {
         pending.dependencyUpserts.delete(id)
         pending.dependencyDeletes.add(id)
       })
-      snapshot.dependencyUpserts.forEach((dep, id) => {
-        if (!pending.dependencyDeletes.has(id) && !pending.dependencyUpserts.has(id)) pending.dependencyUpserts.set(id, dep)
+      dependenciesToUpsert.forEach((dep) => {
+        if (!pending.dependencyDeletes.has(dep.id) && !pending.dependencyUpserts.has(dep.id)) pending.dependencyUpserts.set(dep.id, dep)
       })
+    }
+
+    savingRef.current = false
+    if (firstError) {
       setStatus('error')
-      setError(describeSaveError(err))
+      setError(describeSaveError(firstError))
+    } else if (!isPendingEmpty(pendingRef.current)) {
+      scheduleFlush(250)
+    } else {
+      setStatus('saved')
     }
   }, [scheduleFlush])
 

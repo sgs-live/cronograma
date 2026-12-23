@@ -5,7 +5,7 @@ SPA para criação, edição, visualização, compartilhamento e composição de
 - **Produção:** https://sgs-live.github.io/cronograma/
 - **Repositório:** https://github.com/sgs-live/cronograma
 - **Backend:** Supabase — projeto `rdkvvigjmowtvhxqlrnp` (schema dedicado `gantt`)
-- **Status:** Fase 8 (quadro próprio no formato de referência, tema escuro) implementada
+- **Status:** Fase 9 (modal de detalhes com anotações + refinamento visual do caderno) implementada
 
 > Documentação detalhada em `docs/`:
 > [Arquitetura](docs/ARQUITETURA.md) · [Banco de dados](docs/BANCO_DE_DADOS.md) · [Operação e publicação](docs/OPERACAO_E_PUBLICACAO.md) · [Histórico das fases](docs/HISTORICO_FASES.md)
@@ -16,6 +16,8 @@ SPA para criação, edição, visualização, compartilhamento e composição de
 - **Perfis**: tabela `gantt.profiles` vinculada 1:1 a `auth.users`, com backfill dos usuários existentes e gatilho para novos usuários; nome de exibição no shell e no dashboard.
 - **Dashboard**: cronogramas e composições organizados em “Meus”, “Compartilhados comigo” e “Demais disponíveis”, com busca, proprietário, papel, data de atualização, criar, abrir/visualizar, duplicar, compartilhar e excluir.
 - **Editor/visualizador Gantt (quadro próprio em SVG)**: atividades, subtarefas hierárquicas, marcos, datas, progresso, cores por atividade, dependências término-início (FS) com bloqueio de ciclos, arrastar/redimensionar, expandir/recolher, destaque do dia atual, modo somente leitura e salvamento automático com retry/offline.
+- **Dimensionamento dinâmico do quadro**: a área do gráfico ocupa todo o espaço do viewport — até 8 meses cabem na largura (acima disso, rolagem horizontal) e até 25 linhas na altura (a tarefa conta como duas unidades e a subtarefa como uma; acima disso, rolagem vertical); com menos conteúdo, meses e linhas se distribuem equitativamente sem sobra.
+- **Modal de detalhes da atividade**: clicar no chip abre uma página de caderno (papel texturizado, encadernação metálica e ilustração de pena e tinteiro) com nome, início, fim, responsável, descrição e o status da execução derivado do progresso, além das **anotações** da atividade (autor, data, texto e menu de três pontinhos para editar ou excluir — só o autor pode).
 - **Quadro próprio em SVG, no formato do desenho de referência**: coluna de atividades à esquerda (tarefa em negrito, subtarefas recuadas e apagadas) e linha do tempo à direita, com meses e as semanas W1..W4, a linha horizontal da tarefa atravessando a faixa, o **responsável** escrito sobre a barra da tarefa, as subtarefas abaixo no tom claro da cor da tarefa e os elos de dependência entre elas.
 - **Compartilhamento de cronogramas**: o proprietário autoriza edição por e-mail (validado no Supabase Auth) e revoga quando quiser; RPCs `grant/revoke/list_project_editor`.
 - **Duplicação de cronograma**: cópia atômica de tarefas, hierarquia e dependências para um novo cronograma do usuário que duplicou (sem herdar editores).
@@ -52,7 +54,7 @@ npm run dev                  # http://localhost:5173/cronograma/
 | `npm run build` | Verificação de tipos (`tsc -b`) + build de produção em `dist/` |
 | `npm run preview` | Pré-visualização do build |
 | `npm run lint` | ESLint |
-| `npm test` | Testes de domínio (datas, hierarquia, ciclos, linha do tempo, composição) via `tsx` |
+| `npm test` | Testes de domínio (datas, hierarquia, ciclos, linha do tempo, progresso, status, composição) via `tsx` |
 | `npm run check` | Executa lint + build + testes de domínio |
 
 ### Variáveis de ambiente
@@ -72,7 +74,7 @@ Localmente use `.env.local` (não versionado). No GitHub Actions, as duas primei
 | RLS, RPCs de editores, integridade | `supabase/tests/phase2_rls_test.sql` | 64/64 |
 | Duplicação de cronograma | `supabase/tests/phase4_duplicate_project_test.sql` | 17/17 |
 | Criação/edição de composições | `supabase/tests/phase5_composition_test.sql` | 23/23 |
-| Domínio (datas, mapeamento Gantt/composição, movimentação, ciclos) | `scripts/check-domain.ts` (`npm test`) | 23/23 grupos |
+| Domínio (datas, mapeamento Gantt/composição, movimentação, ciclos, linha do tempo, progresso e status) | `scripts/check-domain.ts` (`npm test`) | 29/29 grupos |
 
 Os testes SQL são executados em transações revertidas (`BEGIN ... ROLLBACK`) com usuários reais existentes, sem persistir dados de teste. Detalhes de execução em [docs/BANCO_DE_DADOS.md](docs/BANCO_DE_DADOS.md) e [docs/OPERACAO_E_PUBLICACAO.md](docs/OPERACAO_E_PUBLICACAO.md).
 
@@ -81,6 +83,7 @@ Os testes SQL são executados em transações revertidas (`BEGIN ... ROLLBACK`) 
 ```
 ├─ .github/workflows/deploy.yml     CI/CD: build + deploy no GitHub Pages
 ├─ docs/                            documentação completa da construção
+├─ public/assets/notebook/           kit visual do modal: argola metálica, pena e tinteiro, textura de papel
 ├─ scripts/check-domain.ts          testes de domínio (npm test)
 ├─ src/
 │  ├─ components/
@@ -88,21 +91,21 @@ Os testes SQL são executados em transações revertidas (`BEGIN ... ROLLBACK`) 
 │  │  ├─ layout/                    AppShell (com Suspense) e FullScreenLoader
 │  │  ├─ ui/                        componentes shadcn/ui
 │  │  └─ ErrorBoundary.tsx          captura de erros de renderização
-│  ├─ domain/                       regras puras: dependências e tarefas (mover/indentar/ciclos)
+│  ├─ domain/                       regras puras: dependências e tarefas (mover/indentar/ciclos), linha do tempo, cores, responsável e status
 │  ├─ features/
 │  │  ├─ auth/                      AuthProvider, guards, login/recuperação/redefinição
 │  │  ├─ dashboard/                 dashboard de cronogramas e composições
 │  │  ├─ gantt/svar/                adaptadores isolados do SVAR + mapeamentos
-│  │  ├─ schedules/                 editor/visualizador, autosave e diálogos
+│  │  ├─ schedules/                 editor/visualizador, autosave, diálogos e modal de detalhes
 │  │  └─ compositions/              página e diálogos de composição
 │  ├─ lib/                          env.ts, supabase.ts (cliente único, schema gantt), dates.ts, utils.ts
 │  ├─ router/                       HashRouter com rotas lazy
-│  ├─ services/                     acesso a dados: profiles, projects, tasks, dependencies, editors, compositions
+│  ├─ services/                     acesso a dados: profiles, projects, tasks, dependencies, annotations, editors, compositions
 │  ├─ types/                        domain.ts e database.types.ts (gerado pelo Supabase CLI)
 │  ├─ index.css                     Tailwind + shadcn/ui + estilos do Gantt (destaque do dia atual)
 │  └─ App.tsx / main.tsx
 ├─ supabase/
-│  ├─ migrations/                   migrações SQL versionadas (4 arquivos)
+│  ├─ migrations/                   migrações SQL versionadas (10 arquivos)
 │  └─ tests/                        suítes SQL de segurança/integridade
 ├─ .env.example
 └─ README.md
@@ -117,7 +120,7 @@ Os testes SQL são executados em transações revertidas (`BEGIN ... ROLLBACK`) 
 - **Sem testes E2E automatizados em navegador** com credenciais reais; a validação interativa (login, arrastar barras, vínculos, autosave, composição) deve ser feita manualmente em produção.
 - **Avisos não bloqueantes**: GitHub Actions sinaliza que algumas actions ainda usam Node 20 (executadas em Node 24); no ambiente local com Node 22.15 há avisos `EBADENGINE` de dependências transitivas de desenvolvimento do ESLint (`hookified`/`hashery` exigem Node ≥ 22.18) — build, lint e testes passam.
 - Duplicação cobre cronogramas (não composições). Exclusão de cronograma remove em cascata tarefas, dependências e autorizações.
-- Os arquivos `supabase/migrations` são a fonte de verdade do banco; foram aplicados pela API de gerenciamento do Supabase (transacionalmente). O CLI está vinculado ao projeto, mas `supabase db push` exige a senha do banco.
+- Os arquivos `supabase/migrations` são a fonte de verdade do banco. Como o projeto Supabase é compartilhado (o histórico remoto tem centenas de versões de outros sistemas), `supabase db push` só roda se o diretório local espelhar esse histórico: na prática usa-se uma área temporária com um arquivo vazio por versão remota mais a migração nova, e executa-se `supabase db push --workdir <temporário>` (o dry-run confirma que só a migração nova é aplicada). Detalhes em [docs/OPERACAO_E_PUBLICACAO.md](docs/OPERACAO_E_PUBLICACAO.md).
 
 ## Referências
 
