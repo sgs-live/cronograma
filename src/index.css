@@ -485,6 +485,12 @@
   background: #d8d3cb;
 }
 
+/* A linha entre o campo e o rodapé acompanha a coluna do conteúdo,
+   sem passar por baixo do tinteiro. */
+.tdm-composer + .tdm-rule {
+  margin-left: 36px;
+}
+
 /* Início, fim, responsável e status */
 .tdm-facts {
   display: flex;
@@ -896,10 +902,11 @@
 /* Decoração: tinteiro ao pé da folha, à esquerda do campo e do rodapé. */
 .tdm-quill {
   position: absolute;
-  left: 4px;
+  /* Fora da coluna de furos da espiral e colado no campo de anotação. */
+  left: 22px;
   bottom: 4px;
-  width: 72px;
-  height: 110px;
+  width: 64px;
+  height: 98px;
   object-fit: contain;
   opacity: 0.45;
   pointer-events: none;
@@ -946,5 +953,14 @@
 
   .tdm-quill {
     display: none;
+  }
+
+  .tdm-composer,
+  .tdm-footer {
+    padding-left: 0;
+  }
+
+  .tdm-composer + .tdm-rule {
+    margin-left: 0;
   }
 }
