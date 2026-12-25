@@ -324,6 +324,10 @@ export function applyReparentTask(allTasks: TaskRow[], input: ReparentInput): Ta
     const newParent = tasks.find((item) => item.id === newParentId)
     if (!newParent) return { ok: false, message: 'Atividade de destino não encontrada.' }
     if (newParent.is_milestone) return { ok: false, message: 'Marcos não podem receber subtarefas.' }
+    // A hierarquia tem dois níveis: só uma atividade de raiz recebe subtarefas.
+    if (newParent.parent_id) {
+      return { ok: false, message: 'Subtarefas não podem receber subtarefas: escolha uma atividade de nível raiz.' }
+    }
   }
   if ((task.parent_id ?? null) === newParentId) {
     return { ok: true, tasks: allTasks, changed: [] }
@@ -358,30 +362,22 @@ export interface ParentCandidate {
 /**
  * Lista as atividades que podem receber a atividade informada como pai.
  * Exclui a própria atividade e toda a sua descendência (evita criar ciclos).
- * A ordem é a mesma da grade (por árvore) e a profundidade permite indentar na interface.
+ *
+ * Só atividades de nível raiz entram na lista: a hierarquia tem dois níveis
+ * (atividade -> subtarefa). Uma subtarefa não pode virar pai de outra, senão o
+ * quadro passaria a exibir um terceiro nível que a interface não sabe tratar.
  */
 export function listParentCandidates(tasks: TaskRow[], taskId: string | null): ParentCandidate[] {
   const excluded = taskId ? collectSubtreeIds(tasks, [taskId]) : new Set<string>()
-  const childrenByParent = new Map<string | null, TaskRow[]>()
-  for (const task of tasks) {
-    const key = task.parent_id ?? null
-    const list = childrenByParent.get(key)
-    if (list) list.push(task)
-    else childrenByParent.set(key, [task])
-  }
-  for (const list of childrenByParent.values()) {
-    list.sort((a, b) => a.position - b.position || a.created_at.localeCompare(b.created_at))
-  }
+  const roots = tasks
+    .filter((task) => !task.parent_id)
+    .sort((a, b) => a.position - b.position || a.created_at.localeCompare(b.created_at))
 
   const result: ParentCandidate[] = []
-  const visit = (parentId: string | null, depth: number) => {
-    for (const task of childrenByParent.get(parentId) ?? []) {
-      if (excluded.has(task.id)) continue
-      result.push({ id: task.id, name: task.name, depth, isMilestone: task.is_milestone })
-      visit(task.id, depth + 1)
-    }
+  for (const task of roots) {
+    if (excluded.has(task.id)) continue
+    result.push({ id: task.id, name: task.name, depth: 0, isMilestone: task.is_milestone })
   }
-  visit(null, 0)
   return result
 }
 

@@ -55,6 +55,16 @@ export function svarDateToISO(value: unknown): string | null {
   return null
 }
 
+/**
+ * Data curta dd/mm, sem passar por Date: a string YYYY-MM-DD e recortada,
+ * entao nao ha risco de fuso horario mudar o dia exibido.
+ */
+export function formatDayMonthBR(value: string | null | undefined): string {
+  if (!value || !isValidISODate(value)) return '--/--'
+  const [, month, day] = value.split('-')
+  return day + '/' + month
+}
+
 export function formatDateBR(value: string | null | undefined): string {
   if (!value || !isValidISODate(value)) return '—'
   const [year, month, day] = value.split('-')

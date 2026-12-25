@@ -140,6 +140,7 @@ gantt.compositions 1───N gantt.composition_editors N───1 gantt.profi
 | `set_updated_at()` | trigger | Atualiza `updated_at`. Sem execução pública. |
 | `prevent_owner_change()` | trigger | Rejeita alteração de `owner_id` (`owner_immutable`, código 22023). |
 | `prevent_parent_cycle()` | trigger (SECURITY DEFINER) | Impede ciclo na hierarquia de tarefas. |
+| `prevent_nested_subtasks()` | trigger (SECURITY DEFINER) | Impede um terceiro nível: só atividade de raiz (sem pai) recebe subtarefas (`task_nested_subtask`, código 23514). |
 | `prevent_dependency_cycle()` | trigger (SECURITY DEFINER) | Impede ciclo (direto ou indireto) em dependências. |
 | `handle_auth_user_change()` | trigger em `auth.users` (SECURITY DEFINER) | Cria/atualiza perfil a partir dos metadados do usuário Auth. |
 | `is_project_editor(p_project_id uuid)` | SQL stable, SECURITY DEFINER | Verdadeiro se `auth.uid()` é proprietário ou editor ativo. Usada nas políticas RLS. Executável por `authenticated`/`service_role`. |

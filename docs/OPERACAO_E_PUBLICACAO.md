@@ -102,7 +102,7 @@ O projeto Supabase é compartilhado e o histórico remoto de migrações tem cen
 ### Domínio (`npm test`)
 
 ```bash
-npm test        # tsx scripts/check-domain.ts — 29 grupos de testes
+npm test        # tsx scripts/check-domain.ts — 30 grupos de testes
 npm run check   # lint + build + testes de domínio
 ```
 

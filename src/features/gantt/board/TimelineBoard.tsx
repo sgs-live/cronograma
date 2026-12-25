@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
+import {
+  Tooltip,
+  TooltipPopup,
+  TooltipPortal,
+  TooltipPositioner,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 import { PENDING_BAR_OPACITY, withAlpha } from '@/domain/colors'
-import { todayISO } from '@/lib/dates'
+import { formatDayMonthBR, todayISO } from '@/lib/dates'
 import {
   type TimelineRow,
   type TimelineScale,
@@ -11,6 +19,7 @@ import {
   dateFromDayIndex,
   findLinkTarget,
   fitTimelineRows,
+  softTintColor,
   xOfDate,
   xOfEnd,
 } from '@/domain/timeline'
@@ -45,6 +54,21 @@ const TASK_BAR_HEIGHT = 16
 const SUBTASK_BAR_HEIGHT = 9
 const HANDLE_WIDTH = 8
 
+/* Linhas-guia de data mostradas durante o arraste da barra. */
+/** Largura da coluna de atividades (espelha o grid do quadro). */
+const SIDE_COLUMN_WIDTH = 264
+/** Tempo de segurada antes de as linhas-guia aparecerem. */
+const HOLD_DELAY_MS = 200
+/** Deslocamento que já caracteriza um arraste. */
+const DRAG_THRESHOLD_PX = 4
+/** Tamanho da etiqueta de data. */
+const GUIDE_LABEL_WIDTH = 44
+const GUIDE_LABEL_HEIGHT = 20
+/** Faixa das semanas onde a etiqueta fica. */
+const GUIDE_LABEL_TOP = MONTH_HEADER_HEIGHT + (WEEK_HEADER_HEIGHT - GUIDE_LABEL_HEIGHT) / 2
+/** Topo da linha tracejada: logo abaixo da etiqueta. */
+const GUIDE_LINE_TOP = GUIDE_LABEL_TOP + GUIDE_LABEL_HEIGHT
+
 type DragMode = 'move' | 'resize-start' | 'resize-end' | 'link'
 
 interface DragState {
@@ -73,15 +97,31 @@ interface RowBox {
  * tarefa atravessando a faixa e as subtarefas abaixo, mais claras).
  */
 export function TimelineBoard(props: TimelineBoardProps) {
-  const { rows, title, selectedIds, collapsedIds, readonly, links } = props
+  const { rows, title, selectedIds, collapsedIds, readonly, links, onOpenDetails, onMove } = props
   const [drag, setDrag] = useState<DragState | null>(null)
   const dragRef = useRef<DragState | null>(null)
   const canvasRef = useRef<SVGSVGElement | null>(null)
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const sideRef = useRef<HTMLDivElement | null>(null)
   const [viewport, setViewport] = useState({ width: 0, height: 0, sideWidth: 0 })
+  // Verdadeiro quando o chip e segurado (e nao apenas clicado).
+  const holdTimerRef = useRef<number | null>(null)
+  // Marca que o chip foi segurado (e nao apenas clicado).
+  const holdRef = useRef(false)
+  // Um clique abre o modal da folha; dois cliques seguidos abrem o editor.
+  const detailsTimerRef = useRef<number | null>(null)
+  // Linhas-guia de data visíveis enquanto a barra é arrastada.
+  const [guidesVisible, setGuidesVisible] = useState(false)
+  // Rolagem do quadro: as linhas-guia acompanham o conteúdo visível.
+  const [scrollPos, setScrollPos] = useState({ left: 0, top: 0 })
+  const guidesVisibleRef = useRef(false)
 
   const selected = useMemo(() => new Set(selectedIds), [selectedIds])
+
+  // Espelho do estado das linhas-guia para o handler de rolagem.
+  useEffect(() => {
+    guidesVisibleRef.current = guidesVisible
+  }, [guidesVisible])
 
   // Mede a área disponível: o quadro ocupa todo o espaço da tela e o que
   // sobra vira rolagem (horizontal nos meses, vertical nas linhas).
@@ -136,6 +176,34 @@ export function TimelineBoard(props: TimelineBoardProps) {
 
   const boxById = useMemo(() => new Map(boxes.map((box) => [box.id, box])), [boxes])
 
+  /**
+   * Linhas-guia de data: saem do inicio e do fim da barra arrastada ate o
+   * cabecalho, cada uma com a data da extremidade. As datas vem do periodo
+   * efetivo da linha, ou seja, exatamente o que sera gravado.
+   */
+  const guides = useMemo(() => {
+    if (!guidesVisible || !drag || drag.mode !== 'move') return null
+    const box = boxById.get(drag.taskId)
+    if (!box || !box.row.start || !box.row.end) return null
+    const startX = SIDE_COLUMN_WIDTH + box.x - scrollPos.left
+    const endX = SIDE_COLUMN_WIDTH + box.x + box.width - scrollPos.left
+    const barY = HEADER_HEIGHT + box.y + box.height / 2 - scrollPos.top
+    // Etiquetas que colidem vao para lados opostos, sem mover as linhas.
+    const distance = Math.abs(endX - startX)
+    const gap = GUIDE_LABEL_WIDTH + 6
+    const push = distance < gap ? (gap - distance) / 2 : 0
+    return {
+      startX,
+      endX,
+      barY,
+      startLabelX: startX - push,
+      endLabelX: endX + push,
+      startLabel: formatDayMonthBR(box.row.start),
+      endLabel: formatDayMonthBR(box.row.end),
+      tint: softTintColor(box.row.groupColor),
+    }
+  }, [boxById, drag, guidesVisible, scrollPos])
+
   // Respiro à direita: o desenho do gráfico termina antes da borda, para que a
   // barra e o ponto de dependência não fiquem cortados.
   const contentWidth = scale.width + TIMELINE_RIGHT_PADDING
@@ -145,6 +213,58 @@ export function TimelineBoard(props: TimelineBoardProps) {
     if (!svg) return { x: 0, y: 0 }
     const rect = svg.getBoundingClientRect()
     return { x: event.clientX - rect.left, y: event.clientY - rect.top }
+  }, [])
+
+  /** Mantem a posicao de rolagem do quadro em dia (usada pelas linhas-guia). */
+  const syncScroll = useCallback(() => {
+    const element = scrollRef.current
+    if (!element) return
+    setScrollPos({ left: element.scrollLeft, top: element.scrollTop })
+  }, [])
+
+  /**
+   * Segurar o chip mostra as linhas-guia de data. Um clique rapido nao
+   * segura o bastante e mantem o comportamento de sempre.
+   */
+  const startHold = useCallback(() => {
+    if (holdTimerRef.current !== null) return
+    holdTimerRef.current = window.setTimeout(() => {
+      holdTimerRef.current = null
+      holdRef.current = true
+      setGuidesVisible(true)
+      syncScroll()
+    }, HOLD_DELAY_MS)
+  }, [syncScroll])
+
+  const clearHold = useCallback(() => {
+    if (holdTimerRef.current !== null) {
+      window.clearTimeout(holdTimerRef.current)
+      holdTimerRef.current = null
+    }
+    holdRef.current = false
+  }, [])
+
+  /**
+   * Um clique abre o modal da folha de caderno. O pequeno atraso permite
+   * distinguir um clique de um duplo clique (que abre o editor).
+   */
+  const scheduleDetails = useCallback(
+    (id: string) => {
+      if (detailsTimerRef.current !== null) window.clearTimeout(detailsTimerRef.current)
+      detailsTimerRef.current = window.setTimeout(() => {
+        detailsTimerRef.current = null
+        onOpenDetails(id)
+      }, 250)
+    },
+    [onOpenDetails],
+  )
+
+  /** Cancela a abertura do modal (usado quando o duplo clique abre o editor). */
+  const cancelDetails = useCallback(() => {
+    if (detailsTimerRef.current !== null) {
+      window.clearTimeout(detailsTimerRef.current)
+      detailsTimerRef.current = null
+    }
   }, [])
 
   const beginDrag = useCallback(
@@ -163,9 +283,11 @@ export function TimelineBoard(props: TimelineBoardProps) {
       }
       dragRef.current = state
       setDrag(state)
+      // Segurar o chip mostra as linhas-guia de data.
+      if (mode === 'move') startHold()
       event.preventDefault()
     },
-    [pointerPosition, readonly],
+    [pointerPosition, readonly, startHold],
   )
 
   const handlePointerMove = useCallback(
@@ -178,6 +300,17 @@ export function TimelineBoard(props: TimelineBoardProps) {
       dragRef.current = next
       setDrag(next)
 
+      // Mover além do limite já é um arraste: as linhas-guia aparecem.
+      if (state.mode === 'move') {
+        const movedX = Math.abs(position.x - state.originX)
+        const movedY = Math.abs(position.y - state.originY)
+        if (movedX > DRAG_THRESHOLD_PX || movedY > DRAG_THRESHOLD_PX) {
+          holdRef.current = true
+          setGuidesVisible(true)
+          syncScroll()
+        }
+      }
+
       if (state.mode === 'move') {
         props.onMove(state.taskId, dateFromDayIndex(dayIndex(state.start) + days), dateFromDayIndex(dayIndex(state.end) + days))
       } else if (state.mode === 'resize-start') {
@@ -186,21 +319,25 @@ export function TimelineBoard(props: TimelineBoardProps) {
         props.onResize(state.taskId, state.start, dateFromDayIndex(dayIndex(state.end) + days))
       }
     },
-    [pointerPosition, props, scale],
+    [pointerPosition, props, scale, syncScroll],
   )
 
   const handlePointerUp = useCallback(
     (event: PointerEvent) => {
       const state = dragRef.current
+      // Segurar o chip (para mudar a data) nao deve abrir o modal ao soltar.
+      const wasHeld = holdRef.current
       dragRef.current = null
       setDrag(null)
+      setGuidesVisible(false)
+      clearHold()
       if (!state) return
 
-      // Clique no chip (sem arrasto): abre os detalhes da atividade.
+      // Clique no chip (sem segurar e sem arrasto): abre os detalhes.
       if (state.mode === 'move') {
         const movedX = Math.abs(state.pointerX - state.originX)
         const movedY = Math.abs(state.pointerY - state.originY)
-        if (movedX < 4 && movedY < 4) props.onOpenDetails(state.taskId)
+        if (!wasHeld && movedX < 4 && movedY < 4) scheduleDetails(state.taskId)
         return
       }
 
@@ -213,7 +350,57 @@ export function TimelineBoard(props: TimelineBoardProps) {
         props.onCreateLink(state.taskId, targetId)
       }
     },
-    [boxes, pointerPosition, props],
+    [boxes, clearHold, pointerPosition, props, scheduleDetails],
+  )
+
+  /**
+   * Cancela o arraste: a atividade volta a posicao original, sem gravar.
+   * Usado pelo Esc e pela cancelacao do ponteiro.
+   */
+  const cancelDrag = useCallback(() => {
+    const state = dragRef.current
+    dragRef.current = null
+    setDrag(null)
+    setGuidesVisible(false)
+    clearHold()
+    if (state && state.mode === 'move') {
+      // Desfaz o deslocamento: as datas voltam as do inicio do arraste.
+      onMove(state.taskId, state.start, state.end)
+    }
+  }, [clearHold, onMove])
+
+  // Soltar o ponteiro fora do grafico encerra o arraste; Esc e a
+  // cancelacao do ponteiro devolvem a atividade a posicao original.
+  useEffect(() => {
+    if (!drag) return
+    const stop = () => {
+      dragRef.current = null
+      setDrag(null)
+      setGuidesVisible(false)
+      clearHold()
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      cancelDrag()
+    }
+    window.addEventListener('pointerup', stop)
+    window.addEventListener('pointercancel', cancelDrag)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('pointerup', stop)
+      window.removeEventListener('pointercancel', cancelDrag)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [cancelDrag, clearHold, drag])
+
+  // Descarta os temporizadores ao sair da tela.
+  useEffect(
+    () => () => {
+      clearHold()
+      cancelDetails()
+    },
+    [cancelDetails, clearHold],
   )
 
   const todayX = useMemo(() => {
@@ -225,46 +412,89 @@ export function TimelineBoard(props: TimelineBoardProps) {
 
   return (
     <div className="cg-board">
-      <div className="cg-board-scroll" ref={scrollRef}>
+      <div
+        className="cg-board-scroll"
+        ref={scrollRef}
+        onScroll={(event) => {
+          // As linhas-guia precisam da rolagem para acompanhar o conteudo.
+          if (!guidesVisibleRef.current) return
+          const element = event.currentTarget
+          setScrollPos({ left: element.scrollLeft, top: element.scrollTop })
+        }}
+      >
         <div className="cg-board-inner">
           {/* Coluna de atividades */}
           <div className="cg-board-side" ref={sideRef}>
             <div className="cg-board-side-head">{title}</div>
-            {fittedRows.map((row) => {
-              const isSelected = selected.has(row.id)
-              return (
-                <div
-                  key={row.id}
-                  className={
-                    'cg-board-row ' +
-                    (row.kind === 'task' ? 'cg-board-row-task' : 'cg-board-row-subtask') +
-                    (isSelected ? ' cg-board-row-selected' : '')
-                  }
-                  style={{ height: row.height }}
-                  onClick={() => props.onSelect(row.id)}
-                  onDoubleClick={() => props.onOpenTask(row.id)}
-                >
-                  {row.kind === 'task' && row.hasChildren ? (
-                    <button
-                      type="button"
-                      className="cg-board-chevron"
-                      aria-label={collapsedIds.has(row.id) ? 'Expandir subtarefas' : 'Recolher subtarefas'}
-                      onClick={(event) => {
-                        event.stopPropagation()
-                        props.onToggleCollapse(row.id)
-                      }}
-                    >
-                      {collapsedIds.has(row.id) ? (
-                        <ChevronRight aria-hidden="true" />
-                      ) : (
-                        <ChevronDown aria-hidden="true" />
-                      )}
-                    </button>
-                  ) : null}
-                  <span className="cg-board-row-name">{row.title}</span>
-                </div>
-              )
-            })}
+            <TooltipProvider delay={300}>
+              {fittedRows.map((row) => {
+                const isSelected = selected.has(row.id)
+                return (
+                  <div
+                    key={row.id}
+                    className={
+                      'cg-board-row ' +
+                      (row.kind === 'task' ? 'cg-board-row-task' : 'cg-board-row-subtask') +
+                      (isSelected ? ' cg-board-row-selected' : '')
+                    }
+                    style={{ height: row.height }}
+                    onClick={() => {
+                      // Um clique apenas seleciona a linha.
+                      props.onSelect(row.id)
+                    }}
+                    onDoubleClick={() => {
+                      // Dois cliques abrem o modal da folha de caderno.
+                      cancelDetails()
+                      onOpenDetails(row.id)
+                    }}
+                  >
+                    {row.kind === 'task' && row.hasChildren ? (
+                      <button
+                        type="button"
+                        className="cg-board-chevron"
+                        aria-label={collapsedIds.has(row.id) ? 'Expandir subtarefas' : 'Recolher subtarefas'}
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          props.onToggleCollapse(row.id)
+                        }}
+                      >
+                        {collapsedIds.has(row.id) ? (
+                          <ChevronRight aria-hidden="true" />
+                        ) : (
+                          <ChevronDown aria-hidden="true" />
+                        )}
+                      </button>
+                    ) : null}
+                    <span className="cg-board-row-name">
+                      <Tooltip>
+                        <TooltipTrigger
+                          type="button"
+                          className="cg-board-row-name-btn"
+                          onClick={(event) => {
+                            // Um clique na linha apenas seleciona a atividade.
+                            event.stopPropagation()
+                            props.onSelect(row.id)
+                          }}
+                          onKeyDown={(event) => {
+                            // Pelo teclado, o nome abre a folha de caderno.
+                            if (event.key !== 'Enter') return
+                            event.preventDefault()
+                            onOpenDetails(row.id)
+                          }}
+                        >
+                          {row.title}
+                        </TooltipTrigger>
+                        <TooltipPortal>
+                          <TooltipPositioner side="right" sideOffset={8}>
+                            <TooltipPopup>{row.title}</TooltipPopup>
+                          </TooltipPositioner>
+                        </TooltipPortal>
+                      </Tooltip>
+                    </span>
+                  </div>
+                )
+              })}
+            </TooltipProvider>
           </div>
 
           {/* Linha do tempo */}
@@ -357,15 +587,10 @@ export function TimelineBoard(props: TimelineBoardProps) {
                   const from = boxById.get(link.source)
                   const to = boxById.get(link.target)
                   if (!from || !to) return null
-                  const x1 = from.x + from.width
-                  const y1 = from.y + from.height / 2
-                  const x2 = to.x
-                  const y2 = to.y + to.height / 2
-                  const elbow = Math.max(x1 + 12, x2 - 12)
                   return (
                     <path
                       key={link.id}
-                      d={'M ' + x1 + ' ' + y1 + ' H ' + elbow + ' V ' + y2 + ' H ' + x2}
+                      d={dependencyPath(from, to)}
                       className="cg-elbow"
                       stroke={from.row.color}
                     />
@@ -385,6 +610,8 @@ export function TimelineBoard(props: TimelineBoardProps) {
                   const progress = Math.min(100, Math.max(0, row.progress))
                   const doneWidth = (box.width * progress) / 100
                   const isSelected = selected.has(row.id)
+                  // Barra sendo segurada para o arraste.
+                  const isGrabbing = drag?.mode === 'move' && drag.taskId === row.id
                   return (
                     <g key={row.id} className="cg-bar-group">
                       {isTask && row.label ? (
@@ -402,14 +629,48 @@ export function TimelineBoard(props: TimelineBoardProps) {
                         width={Math.max(box.width, 3)}
                         height={barHeight}
                         rx={barHeight / 2}
-                        className={'cg-bar' + (isSelected ? ' cg-bar-selected' : '')}
+                        className={
+                          'cg-bar' +
+                          (isSelected ? ' cg-bar-selected' : '') +
+                          (isGrabbing ? ' cg-bar-grabbing' : '')
+                        }
                         fill={withAlpha(row.color, PENDING_BAR_OPACITY)}
                         onPointerDown={(event) => {
                           props.onSelect(row.id)
                           beginDrag('move', box, event)
                         }}
-                        onDoubleClick={() => props.onOpenTask(row.id)}
-                      />
+                        onDoubleClick={() => {
+                          // Dois cliques seguidos abrem o editor.
+                          cancelDetails()
+                          props.onOpenTask(row.id)
+                        }}
+                      >
+                        {/* Nome completo da atividade (dica nativa do chip). */}
+                        <title>{row.title}</title>
+                      </rect>
+                      {/* Marcas de arraste nas pontas da barra ativa. */}
+                      {isGrabbing ? (
+                        <>
+                          <rect
+                            x={box.x + 1}
+                            y={centerY - barHeight / 2 - 3}
+                            width={2}
+                            height={barHeight + 6}
+                            rx={1}
+                            fill="#f2f6fb"
+                            pointerEvents="none"
+                          />
+                          <rect
+                            x={box.x + box.width - 3}
+                            y={centerY - barHeight / 2 - 3}
+                            width={2}
+                            height={barHeight + 6}
+                            rx={1}
+                            fill="#f2f6fb"
+                            pointerEvents="none"
+                          />
+                        </>
+                      ) : null}
                       {/* Parte concluída: sólida, sobre a barra translúcida. */}
                       {progress > 0 ? (
                         <rect
@@ -528,8 +789,88 @@ export function TimelineBoard(props: TimelineBoardProps) {
           </div>
         </div>
       </div>
+      {guides ? (
+        <div
+          className="cg-drag-guides"
+          style={{ '--cg-guide-color': guides.tint } as React.CSSProperties}
+          aria-hidden="true"
+        >
+          <span
+            className="cg-guide-line"
+            style={{ left: guides.startX, top: GUIDE_LINE_TOP, height: Math.max(0, guides.barY - GUIDE_LINE_TOP) }}
+          />
+          <span
+            className="cg-guide-line"
+            style={{ left: guides.endX, top: GUIDE_LINE_TOP, height: Math.max(0, guides.barY - GUIDE_LINE_TOP) }}
+          />
+          <span
+            className="cg-guide-label"
+            style={{
+              left: guides.startLabelX - GUIDE_LABEL_WIDTH / 2,
+              top: GUIDE_LABEL_TOP,
+              background: guides.tint,
+            }}
+          >
+            {guides.startLabel}
+          </span>
+          <span
+            className="cg-guide-label"
+            style={{
+              left: guides.endLabelX - GUIDE_LABEL_WIDTH / 2,
+              top: GUIDE_LABEL_TOP,
+              background: guides.tint,
+            }}
+          >
+            {guides.endLabel}
+          </span>
+        </div>
+      ) : null}
     </div>
   )
+}
+
+/** Folga horizontal dos cotovelos que ligam as barras. */
+const LINK_ELBOW_GAP = 12
+/** Distancia minima entre a ponte da ligacao e as barras vizinhas. */
+const LINK_WRAP_CLEARANCE = 3
+
+/** Altura da barra de uma linha (tarefa ou subtarefa). */
+function barHeightOf(box: RowBox): number {
+  return box.row.kind === 'task' ? TASK_BAR_HEIGHT : SUBTASK_BAR_HEIGHT
+}
+
+/**
+ * Traçado do elo de dependência entre duas barras.
+ *
+ * Normally a linha sai do fim da barra anterior, desce e entra no começo
+ * da seguinte. Quando a atividade seguinte começa antes (ou colada) no fim
+ * da anterior, esse traçado voltaria para a esquerda por dentro do chip.
+ * Nesse caso a linha contorna a barra: sai para a direita, curva na altura
+ * média entre os dois chips e entra pela lateral do seguinte, sem
+ * atravessar nenhuma das barras.
+ */
+function dependencyPath(from: RowBox, to: RowBox): string {
+  const x1 = from.x + from.width
+  const y1 = from.y + from.height / 2
+  const x2 = to.x
+  const y2 = to.y + to.height / 2
+  const turnX = x1 + LINK_ELBOW_GAP
+  // O chip seguinte começa colado no fim do anterior (ou antes dele).
+  const wraps = x2 < turnX && y2 !== y1
+  if (wraps) {
+    // A curva acontece na altura média entre os dois chips.
+    let mid = (y1 + y2) / 2
+    // ...mas nunca sobre uma das barras: fica no vão entre as duas.
+    const below = y2 > y1
+    const gapTop = below ? y1 + barHeightOf(from) / 2 : y2 + barHeightOf(to) / 2
+    const gapBottom = below ? y2 - barHeightOf(to) / 2 : y1 - barHeightOf(from) / 2
+    if (gapBottom > gapTop + LINK_WRAP_CLEARANCE * 2) {
+      mid = Math.min(Math.max(mid, gapTop + LINK_WRAP_CLEARANCE), gapBottom - LINK_WRAP_CLEARANCE)
+    }
+    return `M ${x1} ${y1} H ${turnX} V ${mid} H ${x2} V ${y2}`
+  }
+  const elbow = Math.max(turnX, x2 - LINK_ELBOW_GAP)
+  return `M ${x1} ${y1} H ${elbow} V ${y2} H ${x2}`
 }
 
 /** Pixels por dia na escala (usado para converter o arraste em dias). */

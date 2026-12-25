@@ -167,6 +167,11 @@ export interface TaskDetailsModalProps {
   task: TaskRow
   /** Progresso efetivo da atividade (tarefa com subtarefas = resumo delas). */
   progress: number
+  /**
+   * Período efetivo da atividade (o mesmo mostrado no quadro). Quando a
+   * atividade tem subtarefas, o resumo abraça o período delas.
+   */
+  range?: { start: string | null; end: string | null } | null
   /** Anotações já carregadas quando o modal foi aberto. */
   /** Id do usuário logado (autor das novas anotações). */
   userId: string
@@ -178,6 +183,7 @@ export interface TaskDetailsModalProps {
 export function TaskDetailsModal({
   task,
   progress,
+  range,
   userId,
   canAnnotate,
   onClose,
@@ -301,7 +307,7 @@ export function TaskDetailsModal({
               <CalendarIcon className="tdm-svg-calendar" />
               <div>
                 <span className="tdm-fact-label">Início</span>
-                <strong className="tdm-fact-value">{formatDate(task.start_date)}</strong>
+                <strong className="tdm-fact-value">{formatDate(range?.start ?? task.start_date)}</strong>
               </div>
             </div>
             <span className="tdm-fact-sep" aria-hidden="true" />
@@ -309,7 +315,7 @@ export function TaskDetailsModal({
               <CalendarIcon className="tdm-svg-calendar" />
               <div>
                 <span className="tdm-fact-label">Fim</span>
-                <strong className="tdm-fact-value">{formatDate(task.end_date)}</strong>
+                <strong className="tdm-fact-value">{formatDate(range?.end ?? task.end_date)}</strong>
               </div>
             </div>
             <span className="tdm-fact-sep" aria-hidden="true" />

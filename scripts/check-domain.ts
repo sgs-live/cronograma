@@ -219,11 +219,16 @@ check('hierarquia: mover para outro pai, para a raiz e rejeitar ciclos e marcos'
     assert.equal(r.tasks.find((t) => t.id === 'm1')!.position, 1)
   }
 
-  r = applyReparentTask(tasks, { id: 'r1', parentId: 't1' })
+  // Só atividades de nível raiz recebem subtarefas.
+  const underSubtask = applyReparentTask(tasks, { id: 'r1', parentId: 't1' })
+  assert.equal(underSubtask.ok, false)
+  if (!underSubtask.ok) assert.match(underSubtask.message, /não podem receber subtarefas/)
+
+  r = applyReparentTask(tasks, { id: 'r1', parentId: 'p1' })
   assert.ok(r.ok)
   if (r.ok) {
-    assert.equal(r.tasks.find((t) => t.id === 'r1')!.parent_id, 't1')
-    assert.equal(r.tasks.find((t) => t.id === 'r1')!.position, 0)
+    assert.equal(r.tasks.find((t) => t.id === 'r1')!.parent_id, 'p1')
+    assert.equal(r.tasks.find((t) => t.id === 'r1')!.position, 3)
   }
 
   // Rejeições: a própria atividade, um descendente, um marco e um pai inexistente.
@@ -238,17 +243,46 @@ check('hierarquia: mover para outro pai, para a raiz e rejeitar ciclos e marcos'
   if (unchanged.ok) assert.deepEqual(unchanged.changed, [])
 })
 
-check('hierarquia: candidatos a pai excluem a própria descendência e seguem a ordem da grade', () => {
+check('hierarquia: candidatos a pai são apenas as atividades de raiz', () => {
   const all = listParentCandidates(tasks, null)
-  assert.deepEqual(all.map((c) => c.id), ['p1', 't1', 't2', 'm1', 'r1'])
-  assert.deepEqual(all.map((c) => c.depth), [0, 1, 1, 1, 0])
+  assert.deepEqual(all.map((c) => c.id), ['p1', 'r1'])
+  assert.deepEqual(all.map((c) => c.depth), [0, 0])
 
   // Exclui a atividade editada e tudo que está abaixo dela.
   const withoutP1 = listParentCandidates(tasks, 'p1')
   assert.deepEqual(withoutP1.map((c) => c.id), ['r1'])
 
   const withoutT1 = listParentCandidates(tasks, 't1')
-  assert.deepEqual(withoutT1.map((c) => c.id), ['p1', 't2', 'm1', 'r1'])
+  assert.deepEqual(withoutT1.map((c) => c.id), ['p1', 'r1'])
+})
+
+check('hierarquia: a subtarefa não recebe subtarefa (dois níveis)', () => {
+  const nested: TaskRow[] = [
+    baseTask({ id: 'g', name: 'Grupo', position: 0 }),
+    baseTask({ id: 's1', parent_id: 'g', name: 'Subtarefa', position: 0 }),
+    baseTask({
+      id: 's2',
+      parent_id: 's1',
+      name: 'Sub-subtarefa',
+      position: 0,
+      start_date: '2026-02-01',
+      end_date: '2026-02-03',
+    }),
+  ]
+
+  // Movimentar para dentro de uma subtarefa é recusado.
+  const r = applyReparentTask(nested, { id: 's2', parentId: 's1' })
+  assert.equal(r.ok, false)
+  if (!r.ok) assert.match(r.message, /não podem receber subtarefas/)
+
+  // Os candidatos a pai são apenas as atividades de raiz.
+  assert.deepEqual(listParentCandidates(nested, null).map((c) => c.id), ['g'])
+  assert.deepEqual(listParentCandidates(nested, 's1').map((c) => c.id), ['g'])
+
+  // Uma subtarefa com filho tem período efetivo maior que o próprio: é essa
+  // divergência que trava as datas no editor e desalinha modal e quadro.
+  const ranges = computeEffectiveRanges(nested)
+  assert.deepEqual(ranges.get('s1'), { start: '2026-01-05', end: '2026-02-03' })
 })
 
 check('progresso: o chip da tarefa resume o das subtarefas', () => {

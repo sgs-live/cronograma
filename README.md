@@ -15,7 +15,7 @@ SPA para criação, edição, visualização, compartilhamento e composição de
 - **Autenticação (Supabase Auth)**: login por e-mail e senha apenas para usuários já cadastrados (sem cadastro público), sessão persistente, logout e recuperação/redefinição de senha por e-mail.
 - **Perfis**: tabela `gantt.profiles` vinculada 1:1 a `auth.users`, com backfill dos usuários existentes e gatilho para novos usuários; nome de exibição no shell e no dashboard.
 - **Dashboard**: cronogramas e composições organizados em “Meus”, “Compartilhados comigo” e “Demais disponíveis”, com busca, proprietário, papel, data de atualização, criar, abrir/visualizar, duplicar, compartilhar e excluir.
-- **Editor/visualizador Gantt (quadro próprio em SVG)**: atividades, subtarefas hierárquicas, marcos, datas, progresso, cores por atividade, dependências término-início (FS) com bloqueio de ciclos, arrastar/redimensionar, expandir/recolher, destaque do dia atual, modo somente leitura e salvamento automático com retry/offline.
+- **Editor/visualizador Gantt (quadro próprio em SVG)**: atividades, subtarefas hierárquicas (dois níveis: a subtarefa não recebe subtarefa), marcos, datas, progresso, cores por atividade, dependências término-início (FS) com bloqueio de ciclos, arrastar/redimensionar, expandir/recolher, destaque do dia atual, modo somente leitura e salvamento automático com retry/offline.
 - **Dimensionamento dinâmico do quadro**: a área do gráfico ocupa todo o espaço do viewport — até 8 meses cabem na largura (acima disso, rolagem horizontal) e até 25 linhas na altura (a tarefa conta como duas unidades e a subtarefa como uma; acima disso, rolagem vertical); com menos conteúdo, meses e linhas se distribuem equitativamente sem sobra.
 - **Modal de detalhes da atividade**: clicar no chip abre uma página de caderno (papel texturizado, encadernação metálica e ilustração de pena e tinteiro) com nome, início, fim, responsável, descrição e o status da execução derivado do progresso, além das **anotações** da atividade (autor, data, texto e menu de três pontinhos para editar ou excluir — só o autor pode).
 - **Quadro próprio em SVG, no formato do desenho de referência**: coluna de atividades à esquerda (tarefa em negrito, subtarefas recuadas e apagadas) e linha do tempo à direita, com meses e as semanas W1..W4, a linha horizontal da tarefa atravessando a faixa, o **responsável** escrito sobre a barra da tarefa, as subtarefas abaixo no tom claro da cor da tarefa e os elos de dependência entre elas.
@@ -74,7 +74,7 @@ Localmente use `.env.local` (não versionado). No GitHub Actions, as duas primei
 | RLS, RPCs de editores, integridade | `supabase/tests/phase2_rls_test.sql` | 64/64 |
 | Duplicação de cronograma | `supabase/tests/phase4_duplicate_project_test.sql` | 17/17 |
 | Criação/edição de composições | `supabase/tests/phase5_composition_test.sql` | 23/23 |
-| Domínio (datas, mapeamento Gantt/composição, movimentação, ciclos, linha do tempo, progresso e status) | `scripts/check-domain.ts` (`npm test`) | 29/29 grupos |
+| Domínio (datas, mapeamento Gantt/composição, movimentação, ciclos, linha do tempo, progresso e status) | `scripts/check-domain.ts` (`npm test`) | 30/30 grupos |
 
 Os testes SQL são executados em transações revertidas (`BEGIN ... ROLLBACK`) com usuários reais existentes, sem persistir dados de teste. Detalhes de execução em [docs/BANCO_DE_DADOS.md](docs/BANCO_DE_DADOS.md) e [docs/OPERACAO_E_PUBLICACAO.md](docs/OPERACAO_E_PUBLICACAO.md).
 
@@ -105,7 +105,7 @@ Os testes SQL são executados em transações revertidas (`BEGIN ... ROLLBACK`) 
 │  ├─ index.css                     Tailwind + shadcn/ui + estilos do Gantt (destaque do dia atual)
 │  └─ App.tsx / main.tsx
 ├─ supabase/
-│  ├─ migrations/                   migrações SQL versionadas (10 arquivos)
+│  ├─ migrations/                   migrações SQL versionadas (12 arquivos)
 │  └─ tests/                        suítes SQL de segurança/integridade
 ├─ .env.example
 └─ README.md

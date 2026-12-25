@@ -82,6 +82,9 @@
     --sidebar-accent-foreground: #eaf1f8;
     --sidebar-border: #1b4c74;
     --sidebar-ring: #4fa3d6;
+    /* Scrollbar: acompanha o tom do quadro, em vez da barra clara do sistema. */
+    --scrollbar-thumb: #206aa1;
+    --scrollbar-thumb-hover: #4fa3d6;
 }
 
 .dark {
@@ -116,11 +119,17 @@
     --sidebar-accent-foreground: #eaf1f8;
     --sidebar-border: #1b4c74;
     --sidebar-ring: #4fa3d6;
+    /* Scrollbar: acompanha o tom do quadro, em vez da barra clara do sistema. */
+    --scrollbar-thumb: #206aa1;
+    --scrollbar-thumb-hover: #4fa3d6;
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
+    /* Scrollbar no tom do tema (Firefox e navegadores com scrollbar-color). */
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
     }
   body {
     @apply bg-background text-foreground;
@@ -130,12 +139,56 @@
     }
 }
 
+/* Scrollbar no tom do quadro (Chrome e Safari) */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* Dica (tooltip) com o nome completo da atividade */
+[data-slot="tooltip-popup"] {
+  transform-origin: var(--transform-origin);
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+
+[data-slot="tooltip-popup"][data-open] {
+  opacity: 1;
+  transform: scale(1);
+}
+
+[data-slot="tooltip-popup"][data-closed] {
+  opacity: 0;
+  transform: scale(0.95);
+}
+
 /* =============================================================================
  * Quadro do cronograma: coluna de atividades e linha do tempo.
  * As cores seguem o desenho de referência (azul-marinho, linhas azuis).
  * ============================================================================= */
 .cg-board {
   --cg-surface: #163754;
+  /* As linhas-guia ficam presas ao quadro e nunca recebem o ponteiro. */
+  position: relative;
   --cg-grid: #1d5d8e;
   --cg-grid-strong: #206aa1;
   --cg-task-line: #1e5f92;
@@ -176,6 +229,11 @@
 }
 
 .cg-board-side-head {
+  /* Fica preso ao topo: as etiquetas de data seguem o cabeçalho na rolagem. */
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: var(--cg-surface);
   height: 56px;
   display: flex;
   align-items: center;
@@ -223,9 +281,34 @@
 }
 
 .cg-board-row-name {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* O nome vira um botao: abre o modal de detalhes (como o chip) e mostra a
+   dica com o texto completo quando o nome fica cortado. */
+.cg-board-row-name-btn {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cg-board-row-name-btn:focus-visible {
+  outline: 2px solid var(--cg-grid-strong);
+  outline-offset: 2px;
+  border-radius: 3px;
 }
 
 .cg-board-chevron {
@@ -246,7 +329,10 @@
 
 /* Cabeçalho da escala */
 .cg-board-scale {
-  position: relative;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--cg-surface);
   border-bottom: 1px solid var(--cg-grid);
 }
 
@@ -284,8 +370,54 @@
 
 /* Barras e linhas */
 .cg-bar {
-  cursor: grab;
+  /* Ponteiro normal de dedo apontado (nao muda ao clicar ou segurar). */
+  cursor: pointer;
 }
+
+/* Barra sendo segurada para o arraste: fica mais clara, ganha sombra e
+   um contorno branco que destaca a barra ativa. */
+.cg-bar-grabbing {
+  filter: brightness(1.25) drop-shadow(0 2px 6px rgba(234, 241, 248, 0.35));
+  stroke: #f2f6fb;
+  stroke-width: 2;
+}
+
+/* Linhas-guia de data mostradas durante o arraste */
+.cg-drag-guides {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  /* As linhas e as etiquetas nunca interceptam o ponteiro. */
+  pointer-events: none;
+}
+
+.cg-guide-line {
+  position: absolute;
+  width: 1px;
+  /* 1 px pontilhado: 3 px de traço e 3 px de espaço. */
+  background-image: repeating-linear-gradient(
+    to bottom,
+    var(--cg-guide-color) 0 3px,
+    transparent 3px 6px
+  );
+}
+
+.cg-guide-label {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 20px;
+  border-radius: 4px;
+  color: #1b1240;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+
 
 .cg-bar-selected {
   stroke: #f2f6fb;

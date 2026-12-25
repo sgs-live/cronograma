@@ -339,6 +339,11 @@ export function SchedulePage() {
         setActionError('Marcos não podem receber subtarefas.')
         return
       }
+      // A hierarquia tem dois níveis: subtarefa não recebe subtarefa.
+      if (parent.parent_id) {
+        setActionError('Subtarefas não podem receber subtarefas: selecione uma atividade.')
+        return
+      }
     }
     setTaskDialog({ mode: 'create', parentId })
   }
@@ -648,13 +653,15 @@ export function SchedulePage() {
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={!singleSelectedTask || singleSelectedTask.is_milestone}
+                  disabled={!singleSelectedTask || singleSelectedTask.is_milestone || !!singleSelectedTask.parent_id}
                   title={
                     !singleSelectedTask
                       ? 'Selecione uma atividade'
                       : singleSelectedTask.is_milestone
                         ? 'Marcos não podem receber subtarefas'
-                        : 'Adicionar subtarefa à atividade selecionada'
+                        : singleSelectedTask.parent_id
+                          ? 'Subtarefas não podem receber subtarefas: selecione uma atividade'
+                          : 'Adicionar subtarefa à atividade selecionada'
                   }
                   onClick={() => singleSelectedTask && openCreateTask(singleSelectedTask.id)}
                 >
@@ -770,6 +777,7 @@ export function SchedulePage() {
         <TaskDetailsModal
           task={detailsTask}
           progress={effectiveProgress.get(detailsTask.id) ?? detailsTask.progress}
+          range={effectiveRanges.get(detailsTask.id) ?? null}
           userId={userId}
           canAnnotate={canEdit}
           onClose={() => setDetails(null)}

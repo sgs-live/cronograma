@@ -26,6 +26,8 @@ export interface TimelineRow {
   title: string
   /** Cor da linha: a tarefa usa a cor saturada, a subtarefa o tom claro. */
   color: string
+  /** Cor do grupo (tarefa) a que a linha pertence. */
+  groupColor: string
   /** Texto exibido sobre a barra da tarefa (responsável). */
   label: string | null
   /** Período da barra (YYYY-MM-DD, fim inclusivo). */
@@ -115,6 +117,20 @@ export function lightenColor(hex: string): string {
   return hslToHex(h, nextS, nextL)
 }
 
+/**
+ * Tom bem claro de uma cor, usado nas etiquetas de data do arraste.
+ *
+ * É mais claro que o tom das subtarefas: no roxo (#7c3aed) vira #c9b0ff,
+ * tom que destaca a etiqueta sobre o fundo do gráfico.
+ */
+export function softTintColor(hex: string): string {
+  if (!HEX.test(hex)) return hex
+  const { h, s, l } = hexToHsl(hex)
+  const nextS = Math.min(1, s + 0.167)
+  const nextL = Math.min(0.85, l + 0.267)
+  return hslToHex(h, nextS, nextL)
+}
+
 /** Cor base da atividade: a cor da própria tarefa, ou a cor neutra. */
 export function baseTaskColor(task: TaskRow): string {
   if (task.color) return task.color
@@ -162,6 +178,7 @@ export function buildTimelineRows(
       depth,
       title: task.name,
       color: isTask ? baseColor : lightenColor(baseColor),
+      groupColor: baseColor,
       label: isTask ? task.responsible_name?.trim() || null : null,
       start: range?.start ?? task.start_date,
       end: range?.end ?? task.end_date,
