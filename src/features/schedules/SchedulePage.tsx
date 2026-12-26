@@ -7,6 +7,7 @@ import {
   Clock,
   FileText,
   Info,
+  Link2,
   ListPlus,
   LoaderCircle,
   Pencil,
@@ -18,7 +19,6 @@ import {
   ZoomOut,
 } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import {
@@ -31,6 +31,7 @@ import {
 } from '@/components/ui/dialog'
 import { useAuth } from '@/features/auth/auth-context'
 import { FullScreenLoader } from '@/components/layout/FullScreenLoader'
+import { useHeaderSlots } from '@/components/layout/header-slots'
 import { TimelineBoard } from '@/features/gantt/board/TimelineBoard'
 import { useChartFullscreen } from '@/features/gantt/useChartFullscreen'
 import { cn } from '@/lib/utils'
@@ -68,12 +69,6 @@ type TaskDialogState =
   | { mode: 'create'; parentId: string | null }
   | { mode: 'edit'; taskId: string }
   | { mode: 'view'; taskId: string }
-
-const ROLE_LABEL: Record<ProjectRole, string> = {
-  owner: 'Proprietário',
-  editor: 'Editor autorizado',
-  viewer: 'Somente leitura',
-}
 
 function SaveIndicator({ status }: { status: SaveStatus }) {
   if (status === 'saving') {
@@ -122,7 +117,16 @@ export function SchedulePage() {
   const [notFound, setNotFound] = useState(false)
 
   const [selectedIds, setSelectedIds] = useState<string[]>([])
-  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(new Set())
+  /**
+   * Atividades com as subtarefas fechadas. Enquanto o usuário não mexe, vale
+   * o padrão (todas fechadas); a escolha dele vale só para o cronograma em
+   * edição.
+   */
+  const [collapseChoice, setCollapseChoice] = useState<{ projectId: string; ids: Set<string> } | null>(null)
+  // Pontos de dependência sobre as barras: ficam ocultos até serem solicitados.
+  const [showLinkHandles, setShowLinkHandles] = useState(false)
+  // Linhas de grade do canvas do grafico.
+  const [showGrid, setShowGrid] = useState(true)
 
   const [actionError, setActionError] = useState<string | null>(null)
   const [taskDialog, setTaskDialog] = useState<TaskDialogState | null>(null)
@@ -183,10 +187,109 @@ export function SchedulePage() {
 
   const canEdit = role === 'owner' || role === 'editor'
 
+  // Última atualização do cronograma: a mais recente entre as tarefas.
+  const lastUpdatedAt = useMemo(
+    () =>
+      tasks.reduce(
+        (latest, task) => (task.updated_at > latest ? task.updated_at : latest),
+        project?.updated_at ?? '',
+      ),
+    [tasks, project?.updated_at],
+  )
+
+  /**
+   * O cabeçalho do cronograma sobe para o cabeçalho do aplicativo: a seta de
+   * voltar fica antes do ícone, o nome do cronograma ao lado do nome do
+   * aplicativo, e os dados e as ações perto do usuário logado.
+   */
+  const { setSlots } = useHeaderSlots()
+  useEffect(() => {
+    if (!project) {
+      setSlots({})
+      return
+    }
+    setSlots({
+      beforeBrand: (
+        <Link
+          to="/"
+          className="inline-flex items-center rounded-md p-1 text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+          aria-label="Voltar para os cronogramas"
+          title="Voltar para os cronogramas"
+        >
+          <ArrowLeft className="size-4" aria-hidden="true" />
+        </Link>
+      ),
+      afterTitle: (
+        <span
+          className="max-w-56 truncate text-sm font-medium text-muted-foreground"
+          title={project.name}
+        >
+          {project.name}
+        </span>
+      ),
+      beforeUser: (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <p className="hidden flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground lg:flex">
+            <span>Proprietário: {project.owner?.display_name ?? '—'}</span>
+            <span aria-hidden="true">·</span>
+            <span>Atualizado em {formatDateTimeBR(lastUpdatedAt)}</span>
+            <span aria-hidden="true">·</span>
+            <SaveIndicator status={autosave.status} />
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" onClick={() => setDescriptionOpen(true)}>
+              <FileText aria-hidden="true" />
+              Descrição
+            </Button>
+            {canEdit ? (
+              <Button variant="outline" size="sm" onClick={() => setProjectDialogOpen(true)}>
+                <Pencil aria-hidden="true" />
+                Editar dados
+              </Button>
+            ) : null}
+            {role === 'owner' ? (
+              <Button variant="outline" size="sm" onClick={() => setShareOpen(true)}>
+                <Share2 aria-hidden="true" />
+                Compartilhar
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      ),
+    })
+    return () => setSlots({})
+  }, [autosave.status, canEdit, lastUpdatedAt, project, role, setSlots])
+
   // Período efetivo exibido na grade: união do prazo próprio com o dos filhos.
   const effectiveRanges = useMemo(() => computeEffectiveRanges(tasks), [tasks])
   // Progresso efetivo: a tarefa com subtarefas resume o delas.
   const effectiveProgress = useMemo(() => computeEffectiveProgress(tasks), [tasks])
+  // Atividades que têm subtarefas (para fechar e abrir todas de uma vez).
+  const parentTaskIds = useMemo(() => {
+    const ids = new Set<string>()
+    for (const task of tasks) {
+      if (task.parent_id) ids.add(task.parent_id)
+    }
+    return ids
+  }, [tasks])
+
+  /**
+   * Padrão do quadro: ao entrar, todas as subtarefas vêm fechadas; o usuário
+   * abre as que quiser (pela seta da linha ou pelos botões do cabeçalho).
+   */
+  const collapsedIds = useMemo(() => {
+    if (collapseChoice && collapseChoice.projectId === projectId) return collapseChoice.ids
+    return new Set(parentTaskIds)
+  }, [collapseChoice, projectId, parentTaskIds])
+
+  /** Fecha (ou abre) todas as subtarefas de uma vez. */
+  const handleSetAllCollapsed = useCallback(
+    (collapsed: boolean) => {
+      setCollapseChoice({ projectId, ids: collapsed ? new Set(parentTaskIds) : new Set() })
+    },
+    [parentTaskIds, projectId],
+  )
+
   // Linhas da linha do tempo: cada tarefa com as suas subtarefas.
   const boardRows = useMemo(
     () => buildTimelineRows(tasks, collapsedIds),
@@ -220,13 +323,17 @@ export function SchedulePage() {
     setSelectedIds(ids)
   }, [])
 
-  const handleToggleCollapse = useCallback((id: string) => {
-    setCollapsedIds((prev) => {
-      const next = new Set(prev)
-      if (!next.delete(id)) next.add(id)
-      return next
-    })
-  }, [])
+  const handleToggleCollapse = useCallback(
+    (id: string) => {
+      setCollapseChoice((prev) => {
+        const current = prev && prev.projectId === projectId ? prev.ids : new Set(parentTaskIds)
+        const next = new Set(current)
+        if (!next.delete(id)) next.add(id)
+        return { projectId, ids: next }
+      })
+    },
+    [parentTaskIds, projectId],
+  )
 
   /** Abre o modal de detalhes da atividade; as anotações são carregadas pelo modal. */
   const openDetails = useCallback((id: string) => {
@@ -382,11 +489,12 @@ export function SchedulePage() {
       replaceTasks([...current, newTask])
       autosave.markTaskUpsert(newTask)
       if (newParentId) {
-        setCollapsedIds((prev) => {
-          if (!prev.has(newParentId)) return prev
-          const next = new Set(prev)
+        setCollapseChoice((prev) => {
+          const current = prev && prev.projectId === projectId ? prev.ids : new Set(parentTaskIds)
+          if (!current.has(newParentId)) return prev
+          const next = new Set(current)
           next.delete(newParentId)
-          return next
+          return { projectId, ids: next }
         })
       }
       setTaskDialog(null)
@@ -541,57 +649,8 @@ export function SchedulePage() {
     }
   }
 
-  const lastUpdatedAt = tasks.reduce(
-    (latest, task) => (task.updated_at > latest ? task.updated_at : latest),
-    project.updated_at,
-  )
-
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 px-4 pb-4 pt-4 sm:px-6">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-          <Link
-            to="/"
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-          >
-            <ArrowLeft className="size-3.5" aria-hidden="true" />
-            Cronogramas
-          </Link>
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h1 className="font-heading text-xl font-semibold tracking-tight break-words sm:text-2xl">{project.name}</h1>
-            <Badge variant={role === 'owner' ? 'default' : role === 'editor' ? 'secondary' : 'outline'}>{ROLE_LABEL[role]}</Badge>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-            <span>Proprietário: {project.owner?.display_name ?? '—'}</span>
-            <span aria-hidden="true">·</span>
-            <span>Atualizado em {formatDateTimeBR(lastUpdatedAt)}</span>
-            <span aria-hidden="true">·</span>
-            <SaveIndicator status={autosave.status} />
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => setDescriptionOpen(true)}>
-              <FileText aria-hidden="true" />
-              Descrição
-            </Button>
-            {canEdit ? (
-              <Button variant="outline" size="sm" onClick={() => setProjectDialogOpen(true)}>
-                <Pencil aria-hidden="true" />
-                Editar dados
-              </Button>
-            ) : null}
-            {role === 'owner' ? (
-              <Button variant="outline" size="sm" onClick={() => setShareOpen(true)}>
-                <Share2 aria-hidden="true" />
-                Compartilhar
-              </Button>
-            ) : null}
-          </div>
-        </div>
-      </div>
-
       {!canEdit ? (
         <Alert className="shrink-0">
           <Info aria-hidden="true" />
@@ -690,6 +749,20 @@ export function SchedulePage() {
                   <Trash2 aria-hidden="true" />
                   Excluir
                 </Button>
+                <Button
+                  size="sm"
+                  variant={showLinkHandles ? 'secondary' : 'outline'}
+                  aria-pressed={showLinkHandles}
+                  title={
+                    showLinkHandles
+                      ? 'Ocultar os pontos de dependência das atividades'
+                      : 'Mostrar os pontos de dependência das atividades'
+                  }
+                  onClick={() => setShowLinkHandles((prev) => !prev)}
+                >
+                  <Link2 aria-hidden="true" />
+                  Dependências
+                </Button>
               </>
             ) : (
               <Button
@@ -726,23 +799,31 @@ export function SchedulePage() {
             >
               <ZoomIn aria-hidden="true" />
             </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              aria-pressed={showGrid}
+              title={showGrid ? 'Ocultar as linhas de grade' : 'Mostrar as linhas de grade'}
+              className={showGrid ? undefined : 'text-muted-foreground'}
+              onClick={() => setShowGrid((prev) => !prev)}
+            >
+              Grade
+            </Button>
           </div>
         </div>
 
         <div className="relative min-h-0 w-full flex-1">
           <TimelineBoard
             rows={boardRows}
-            title={project.name.toUpperCase()}
             links={boardLinks}
             selectedIds={selectedTaskIds}
             collapsedIds={collapsedIds}
             readonly={!canEdit}
+            showLinkHandles={showLinkHandles}
+            showGrid={showGrid}
             onSelect={(id) => handleSelectionChange([id])}
-            onOpenTask={(id) => {
-              // O duplo clique abre a edição no lugar do modal de detalhes.
-              setDetails(null)
-              setTaskDialog({ mode: canEdit ? 'edit' : 'view', taskId: id })
-            }}
+            onClearSelection={() => handleSelectionChange([])}
+            onSetAllCollapsed={handleSetAllCollapsed}
             onToggleCollapse={handleToggleCollapse}
             onMove={handleMove}
             onResize={handleResize}
@@ -761,13 +842,6 @@ export function SchedulePage() {
           ) : null}
         </div>
 
-        <p className="shrink-0 border-t border-border/60 bg-card px-3 py-1.5 text-[11px] leading-relaxed text-muted-foreground">
-          Cada tarefa ocupa uma linha com a sua barra e o responsável; as subtarefas ficam logo abaixo, com as
-          barras mais claras e os elos de dependência entre elas.
-          {canEdit
-            ? ' Arraste as barras para mudar as datas, use as bordas para redimensionar e arraste o círculo branco até outra barra para criar uma dependência. Clique no ponto redondo da origem do cotovelo para desfazer a dependência. Clique duas vezes numa atividade para editar os dados.'
-            : ' Expanda ou recolha as subtarefas pela seta ao lado do nome.'}
-        </p>
         </Card>
       </div>
 

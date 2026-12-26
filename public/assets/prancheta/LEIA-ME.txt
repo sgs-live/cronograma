@@ -1,0 +1,24 @@
+# Kit visual — modal de atividade em formato de prancheta
+
+Arquivos (public/assets/prancheta/):
+- prendedor.svg: prendedor metalico (viewBox 200x56 px). Fica centralizado no
+  topo da prancheta, sobrepondo a borda (topo -12px, 200x56 px).
+- lapis.svg: lapis (viewBox 24x24 px, traco branco). Dentro do circulo roxo do
+  cabecalho (46x46 px).
+- fechar.svg: X do botao de fechar (viewBox 24x24 px, traco #17233f).
+- subir.svg / descer.svg: setas dos botoes de reordenacao (viewBox 24x24 px,
+  traco #17233f).
+
+Integracao no modal (TaskDialog):
+1. .prc-backdrop -> fundo #0b1a30 (fixo, cobre a tela).
+2. .prc-popup   -> centraliza a prancheta (max-width 1040px).
+3. .prc-clipboard -> #31517c, cantos 22px, padding 40px 18px 18px.
+4. .prc-clip    -> o prendedor, absoluto no topo (-12px), centralizado.
+5. .prc-sheet   -> a folha #f8f5ed, cantos 6px, com o formulario inteiro.
+
+Todos os SVGs tem fundo transparente e sao referenciados por <img> com o
+caminho relativo a base do projeto (import.meta.env.BASE_URL).
+
+A folha nao usa imagem de fundo: o papel e a cor plana #f8f5ed, como pede o
+desenho de referencia. A textura de papel do modal de caderno continua no
+dialogo de exibicao (public/assets/notebook/textura-papel.svg).

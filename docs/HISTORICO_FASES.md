@@ -13,6 +13,7 @@ Registro cronológico das decisões, entregas, commits, migrações e verificaç
 | 7 | Grupos como entidades e cor por progresso | `57c623a` | `51107412858` ✓ | `…0006_add_task_groups` + `…0007_fix_group_unlink` | — |
 | 8 | Quadro próprio no formato de referência, com tema escuro | `5b54e64` | pendente | `…0008_gantt_board_views` | — |
 | 9 | Modal de detalhes com anotações e refinamento visual do caderno | pendente | pendente | `…0001_add_annotations` | — |
+| 10 | Editor de atividade em formato de prancheta | pendente | pendente | — | — |
 
 ## Diagnóstico inicial (antes da Fase 1, somente leitura)
 
@@ -237,3 +238,190 @@ Registro cronológico das decisões, entregas, commits, migrações e verificaç
 - `useAutosave`: atividades e dependências passaram a ser gravadas em fases independentes — o erro de uma atividade não bloqueia mais a gravação dos elos; erros de chave estrangeira e de responsável em branco ganharam mensagem própria.
 - `src/domain/timeline.ts`: `findLinkTarget` escolhe a linha mais próxima na vertical e aceita o dropped perto da barra (tolerância horizontal), o que permite ligar atividades curtas.
 - Testes de domínio: 25 grupos (`npm test`), lint e build passando.
+
+### Ajuste — pontos de dependência apenas quando solicitados
+
+**Problema levantado pelo usuário:** as pequenas bolinhas sobre o chip das atividades (o círculo branco que origina o elo e o ponto redondo que o desfaz) apareciam o tempo todo no quadro, sujando a leitura das barras. A exibição passou a ser **solicitada**, por um botão na linha de botões do quadro, depois do botão “Excluir”.
+
+**Decisão de nomenclatura:** o botão foi batizado **“Dependências”** (ícone de elo), em vez de “Conector”: é o termo que o próprio sistema já usa para os elos e para as ações de criar/excluir dependência, e deixa claro o que o botão habilita. O rótulo pode ser trocado em um único lugar, em `SchedulePage.tsx`.
+
+**Entregas:**
+- `TimelineBoard` recebeu a prop `showLinkHandles`: quando ela é falsa, o círculo que origina o elo (`cg-link-create`) e o ponto que o desfaz (`cg-link-handle` e sua área de clique `cg-link-hit`) não são desenhados. Os elos já existentes continuam visíveis — a flag afeta apenas as bolinhas.
+- `SchedulePage`: estado `showLinkHandles` (por padrão desligado) e botão **“Dependências”** na barra de ferramentas, depois de “Excluir”, com `aria-pressed` e variante destacada quando ativo. O botão aparece apenas para quem pode editar, porque em modo somente leitura as bolinhas nunca são desenhadas.
+- O texto de ajuda no rodapé do quadro passou a explicar que os pontos de dependência aparecem quando “Dependências” está ativo.
+- Documentação: README (novo item “Pontos de dependência sob demanda”) e `docs/ARQUITETURA.md` (interações do quadro).
+
+**Verificação:** `npm run check` (lint + build + 30 grupos de teste de domínio) passa. Renderização do quadro conferida no DOM com `renderToStaticMarkup`: sem o botão, 0 círculos de criação e 0 pontos de exclusão (o elo continua desenhado); com o botão, 2 círculos de criação (um por barra), 1 ponto de exclusão e a área de clique correspondente.
+
+### Correção — desmarcar ao clicar no vazio e campo de progresso sem setas
+
+**Problemas levantados pelo usuário:**
+1. O contorno branco do chip selecionado só saía ao clicar em outro chip; ao clicar em qualquer ponto vazio do gráfico, a seleção permanecia.
+2. A caixa “Progresso (%)” do editor de atividade mostrava as setas de incremento do navegador (spinners), desnecessárias: o percentual é digitado.
+
+**Correções:**
+- `TimelineBoard` recebeu a prop `onClearSelection`. O SVG do quadro agora escuta o `pointerdown` e, quando o alvo do clique não pertence a nenhuma atividade (`closest('.cg-bar-group, .cg-link-group')`), chama a limpeza da seleção. Como a barra, o rótulo do responsável, os punhos de redimensionamento e os pontos de elo estão dentro desses grupos, clicar em qualquer peça da atividade continua preservando a seleção.
+- O espaço vazio da coluna de atividades (fora das linhas) também desmarca, pelo mesmo caminho.
+- `SchedulePage` passa `onClearSelection={() => handleSelectionChange([])}`; com a seleção vazia, “Editar” e “Excluir” voltam a ficar desabilitados.
+- `src/index.css`: `input[type='number']` sem as setas de incremento (`-webkit-appearance: none` nos pseudoelementos `spin-button` e `appearance: textfield`), mantendo a validação de `min`/`max` do campo de progresso.
+
+**Verificação:** `npm run check` (lint + build + 30 grupos de teste de domínio) passa. A desmarcação por clique no vazio não pôde ser exercitada no navegador nesta sessão (o quadro exige login); o critério é o alvo do evento: qualquer elemento fora de `.cg-bar-group`/`.cg-link-group` dispara a limpeza.
+
+### Fase 10 — Editor de atividade em formato de prancheta
+
+**Problema levantado pelo usuário:** o modal “Editar atividade” devia parecer uma **prancheta de planejamento**, combinando com o modal de exibição (estilo caderno): mesmo papel creme e mesmo azul. O redesenho é só de layout e visual: a tecnologia, os nomes dos dados, as validações e o salvamento continuam os mesmos.
+
+**Remoção obrigatória:** o campo “Marco (evento ou entrega pontual, sem duração)” — caixa de seleção, ícone e rótulo — saiu do formulário, sem deixar espaço vazio. O valor de marco já gravado é preservado ao salvar; atividades novas nascem sem marco (o `TaskDraft` continua com `is_milestone`, agora derivado do registro e não de um controle).
+
+**Entregas:**
+- `public/assets/prancheta/`: os cinco SVGs do kit (`prendedor.svg`, `lapis.svg`, `fechar.svg`, `subir.svg`, `descer.svg`) mais um `LEIA-ME.txt` com a integração. O formulário **não usa imagem de fundo**: a folha é a cor plana `#f8f5ed`.
+- `src/index.css`: nova seção “Prancheta” com todas as medidas do desenho (fundo `#0b1a30`, prancheta `#31517c` de 22 px e 1040 px, folha `#f8f5ed` de 6 px com margens de 18/40 px, cabeçalho com círculo roxo `#6d28d9`, corpo em duas colunas com 40 px de intervalo, campos de 44 px com borda `#b9c0d0` e cantos de 10 px, desabilitados em `#ebe8df`, botão principal `#1d4ed8`, texto `#17233f` e ajuda `#525c70`, descrição pautada a cada 34 px, círculos de cor de 44 px com anel escuro na selecionada) e a coluna única com rolagem interna abaixo de 800 px.
+- Fonte **Figtree** (`@fontsource-variable/figtree`) aplicada apenas na folha da prancheta, com `sans-serif` como alternativa.
+- `src/features/schedules/components/TaskDialog.tsx`: o formulário passou a ser a própria folha (cabeçalho, duas colunas e rodapé), com o controle deslizante de progresso sincronizado com o campo numérico e o `TaskDraft`, as validações e o `onSubmit` intactos. O diálogo usa as primitivas do Base UI (`Dialog.Root/Portal/Backdrop/Popup/Title/Close`), que trazem foco preso, Esc para fechar e papel de diálogo; o foco inicial vai para o campo Nome.
+- Documentação: README (novo item) e `docs/ARQUITETURA.md` (seção do editor em prancheta).
+
+**Verificação:** `npm run check` (lint + build + 30 grupos de teste de domínio) passa. Conferido no navegador, com o componente montado numa página temporária e dados fictícios: a prancheta renderiza como no desenho de referência (fundo, prancheta, prendedor, folha, cabeçalho, duas colunas, rodapé); o controle deslizante e o campo numérico trocam de valor nos dois sentidos (40 → 40 e 75 → 75); o erro de validação aparece na folha (“Verifique os dados. Informe o nome da atividade.”); o Esc e o botão de fechar fecham o diálogo; o foco inicial fica no campo Nome; o campo de marco não existe mais no formulário; no modo somente leitura todos os campos ficam desabilitados e o rodapé traz apenas “Fechar”; abaixo de 800 px o corpo vira uma coluna com rolagem dentro da folha. A página de conferência temporária foi removida depois.
+
+### Ajuste — a linha da faixa fica branca quando a atividade está selecionada
+
+**Problema levantado pelo usuário:** ao clicar numa tarefa ou subtarefa, só o chip recebia o contorno branco; a linha inteira ficava sem destaque.
+
+**Correção:**
+- A linha horizontal que atravessa a faixa da atividade selecionada passa a ser branca, com o mesmo traço de 2 px do contorno do chip (`.cg-row-line-selected`), correndo ao longo de toda a linha do tempo. A linha é **interrompida na largura do chip**: como a parte pendente da barra é translúcida, a linha branca apareceria por baixo dela e pareceria cortar o chip.
+- O nome da atividade na coluna de atividades mantém o fundo translúcido que já existia (sem contorno).
+
+**Verificação:** `npm run check` (lint + build + 30 grupos de teste de domínio) passa. Conferido no navegador com o quadro montado numa página temporária: a linha “Máquinas Virtuais - Provisionamento” aparece com a faixa inteira em branco, com o chip contornado dentro dela. A página de conferência temporária foi removida depois.
+
+### Ajuste — um segundo clique desmarca a atividade
+
+**Problema levantado pelo usuário:** um clique na tarefa selecionava a linha, mas a seleção só saía clicando em outra atividade ou no vazio do gráfico; um segundo clique na mesma tarefa devia retirar a seleção.
+
+**Correção:**
+- `TimelineBoard` passou a guardar o último clique em uma atividade (`lastClickRef`) e a comparar com a janela de duplo clique (`DOUBLE_CLICK_MS`, 500 ms). Um segundo clique na mesma atividade, fora dessa janela, desmarca a linha.
+- **Na lista de atividades** (linha ou nome), o clique alterna: seleciona, ou desmarca se a atividade já estiver selecionada.
+- **No chip**, o segundo clique desmarca e mesmo assim abre a folha de detalhes — abrir a folha é a ação principal do chip e não podia sumir. A desmarcação acontece junto com a abertura da folha (dentro do temporizador de 250 ms), o que preserva o duplo clique: como o duplo clique cancela esse temporizador, ele abre o editor e não desmarca nada.
+- Arraste e redimensionamento seguem como antes: o clique só conta quando não houve movimento.
+
+**Verificação:** `npm run check` (lint + build + 30 grupos de teste de domínio) passa. Conferido no navegador com o quadro montado numa página temporária: clique no nome seleciona; segundo clique depois de uma pausa desmarca; duplo clique no nome abre a folha de detalhes e mantém a seleção; primeiro clique no chip seleciona e abre a folha; segundo clique no chip desmarca e abre a folha; duplo clique no chip abre o editor sem desmarcar. A página de conferência temporária foi removida depois.
+
+### Ajuste — cabeçalho da coluna de atividades
+
+**Problema levantado pelo usuário:** o cabeçalho da coluna de atividades mostrava o nome do cronograma (por exemplo, “MLE”). Passou a ser **“Tarefas/Subtarefas”**, centralizado, e **igual em todos os cronogramas**.
+
+**Correção:**
+- `TimelineBoard`: a prop `title` (o nome do cronograma) foi removida; o cabeçalho usa a constante `SIDE_HEAD_LABEL`, padrão do quadro e portanto de todos os cronogramas.
+- `SchedulePage` deixou de passar o nome do cronograma ao quadro.
+- `src/index.css`: `.cg-board-side-head` agora centraliza o texto (`justify-content: center`) e dispensa a caixa alta, exibindo o rótulo como escrito (“Tarefas/Subtarefas”), no mesmo tom dos rótulos de mês da linha do tempo.
+
+**Verificação:** `npm run check` (lint + build + 30 grupos de teste de domínio) passa. Conferido no navegador com o quadro montado numa página temporária: o cabeçalho aparece centralizado com o texto “Tarefas/Subtarefas”. A página de conferência temporária foi removida depois.
+
+### Ajuste — rolagem vertical própria na coluna de atividades
+
+**Problema levantado pelo usuário:** a coluna de atividades precisava de um scroll vertical, independente do scroll do gráfico, com a barra no lado esquerdo da coluna e com o mesmo desenho da barra vertical do quadro.
+
+**Correção:**
+- O quadro deixou de rolar na vertical: `.cg-board-scroll` agora rola apenas na horizontal (`overflow-x: auto; overflow-y: hidden`), e a grade ganhou uma linha de altura definida (`grid-template-rows: minmax(0, 1fr)`).
+- `.cg-board-side-rows` (novo) é o contêiner de rolagem da coluna de atividades; `.cg-board-rows` (novo) é o das linhas do gráfico. A coluna usa `direction: rtl`, que traz a barra para o lado esquerdo, e as linhas mantêm `direction: ltr` para o conteúdo não inverter.
+- As duas rolagens verticais são **independentes**: rolar a coluna de atividades não move o gráfico. Quando o usuário clica numa atividade da coluna, o gráfico é **alinhado** com a posição da coluna (`alignChartToColumn`) — as duas colunas usam a mesma disposição de linhas, então igualar as posições de rolagem põe a atividade escolhida na mesma altura dos dois lados. O caminho inverso também vale: clicar num chip do gráfico **alinha a coluna** com ele (`alignColumnToChart`), sem alterar o que o clique já fazia (selecionar e abrir a folha de detalhes). As linhas-guia de data passaram a ler a rolagem de `.cg-board-rows`.
+- O clique no espaço vazio da coluna continua desmarcando a seleção (o novo contêiner trata o clique).
+
+**Verificação:** `npm run check` (lint + build + 30 grupos de teste de domínio) passa. Conferido no navegador com o quadro montado numa página temporária e 34 linhas: a coluna tem barra própria à esquerda, o gráfico tem a sua à direita, rolar a coluna para 220 px deixou o gráfico parado em 0 (rolagem independente); o clique em “Subtarefa 13” alinhou o gráfico em 220 px, com o nome e a barra do lado do gráfico na mesma altura; e o clique num chip do gráfico alinhou a coluna com o chip (a coluna foi de 220 px para 0, enquanto a folha de detalhes continuava abrindo); as linhas-guia de data continuam apontando as datas certas da barra arrastada. A página de conferência temporária foi removida depois.
+
+### Ajuste — o cabeçalho do cronograma sobe para o cabeçalho do aplicativo
+
+**Problema levantado pelo usuário:** o editor tinha duas linhas no topo (o cabeçalho do aplicativo e a linha de edição do cronograma). A linha de edição foi eliminada e o seu conteúdo subiu para o cabeçalho do aplicativo, com os seguintes arranjos: a seta de voltar à esquerda do ícone do aplicativo; sem o texto “Cronogramas” e sem o chip do papel; o nome do cronograma em edição ao lado da palavra “Cronograma”, com tipografia e layout próprios; e os demais conteúdos (dados e ações) perto do nome do usuário logado.
+
+**Entregas:**
+- `src/components/layout/header-slots.tsx` (novo): `HeaderSlotsProvider` com três posições — antes do ícone (`beforeBrand`), depois do nome do aplicativo (`afterTitle`) e antes do menu do usuário (`beforeUser`) — e o hook `useHeaderSlots` que a tela usa para preenchê-las.
+- `src/components/layout/AppShell.tsx`: o quadro foi dividido em `AppShell` (com o provedor) e `AppShellFrame` (que consome os slots); o cabeçalho passou a ter a seta, o nome do cronograma, os dados e as ações.
+- `src/features/schedules/SchedulePage.tsx`: a linha de edição do cronograma foi removida (com o link “Cronogramas”, o chip do papel e o bloco de dados e ações); o conteúdo agora preenche os slots do cabeçalho.
+- `eslint.config.js`: exceção pontual da regra `react-refresh/only-export-components` para o arquivo dos slots (o hook e o provedor dividem o arquivo).
+
+**Verificação:** `npm run check` (lint + build + 30 grupos de teste de domínio) passa. Conferido no navegador com uma rota temporária que montou o mesmo conteúdo dos slots: a seta aparece à esquerda do ícone, o nome do cronograma fica à direita de “Cronograma” (com divisor, em tipografia menor e apagada) e os dados e as ações ficam perto do usuário logado. A rota e a página de conferência temporárias foram removidas depois.
+
+### Ajuste — área de clique maior nos chips curtos
+
+**Problema levantado pelo usuário:** clicar no chip de uma tarefa de um dia era difícil, porque o chip é minúsculo (poucos pixels). Com a atividade selecionada o clique ficava mais fácil, já que o contorno branco aumentava a área.
+
+**Correção:**
+- O **desenho** do chip e a sua **área de clique** passaram a ser elementos separados: a barra desenhada continua fiel às datas, e por cima dela há um retângulo transparente (`.cg-bar-hit`) com no mínimo **18 px** de largura, centrado no chip. É nele que ficam a seleção, o arraste, o duplo clique (folha de caderno) e a dica nativa com o nome da atividade.
+- Os **punhos de redimensionamento** das subtarefas passaram a ser proporcionais ao chip (no máximo um terço da barra): num chip de um dia eles cobriam a barra inteira e impediam o clique.
+
+**Verificação:** `npm run check` (lint + build + 30 grupos de teste de domínio) passa. Conferido no navegador com o quadro montado numa página temporária: o chip de um dia foi desenhado com 10 px e a área de clique com 18 px; um clique 7 px ao lado do centro do chip (fora do desenho, dentro da área) selecionou a atividade; um clique 40 px ao lado não selecionou nada. A página de conferência temporária foi removida depois.
+
+### Ajuste — subtarefas fechadas por padrão e botões no cabeçalho da coluna
+
+**Problemas levantados pelo usuário:** ao entrar na aplicação, todas as subtarefas devem vir fechadas (o usuário abre as que quiser); e a caixa “Tarefas/Subtarefas” deve ganhar dois botões — expandir todas e fechar todas — com tooltip no hover.
+
+**Correção:**
+- **Padrão fechado:** `SchedulePage` passou a derivar o estado de recolhimento (`collapseChoice`): enquanto o usuário não mexe, vale o padrão (todas as subtarefas fechadas); a escolha dele passa a valer apenas para o cronograma em edição, então trocar de cronograma recomeça fechado. A derivação evita gravar estado em efeito e mantém o botão de abrir/fechar a linha e o de criar subtarefa (que abre o pai) funcionando.
+- **Botões no cabeçalho:** `TimelineBoard` ganhou a prop `onSetAllCollapsed` e desenhou, no canto direito do cabeçalho da coluna, os botões **expandir todas** (ícone de desenrolar) e **fechar todas** (ícone de enrolar), com tooltip do sistema. Cada um fica desabilitado quando não há o que expandir ou fechar. O botão usa `render` com um `<button>` nativo para que o atributo `disabled` valha de verdade (o `TooltipTrigger` não repassa o atributo nativo).
+
+**Verificação:** `npm run check` (lint + build + 30 grupos de teste de domínio) passa. Conferido no navegador com o quadro montado numa página temporária: os dois botões aparecem no canto direito do cabeçalho, o tooltip “Expandir todas as subtarefas” aparece no hover, “expandir todas” deixou as três tarefas abertas (seta para baixo) e “fechar todas” as recolheu (seta para a direita), com os estados de desabilitado acompanhando. A página de conferência temporária foi removida depois.
+
+### Ajuste — disposição do cabeçalho da coluna de atividades
+
+**Problemas levantados pelo usuário:** (1) a caixa “Tarefas/Subtarefas” estava apertada, com o título colado nos botões; (2) o título não precisa ficar centralizado — pode ficar à esquerda e usar uma **fonte diferente** da das atividades.
+
+**Correção:**
+- A coluna de atividades passou de 264 px para **288 px** (mais espaço para os nomes e para o cabeçalho); a constante `SIDE_COLUMN_WIDTH` do quadro acompanhou, para as linhas-guia de data continuarem alinhadas.
+- O cabeçalho virou uma linha flex com o **título à esquerda** e os botões à direita (`justify-content: space-between`), sem o espaço simétrico que mantinha o título no centro.
+- O **título usa Figtree** (13 px, peso 600) — a mesma fonte da folha da prancheta —, enquanto as atividades seguem na fonte do sistema (Geist): os dois níveis ficam visualmente distintos.
+- Os botões ficaram com 24 px e 4 px de espaço entre eles.
+
+**Verificação:** `npm run check` (lint + build + 30 grupos de teste de domínio) passa. Conferido no navegador com o quadro montado numa página temporária: o título “Tarefas/Subtarefas” aparece alinhado à esquerda na fonte Figtree (contra a Geist dos nomes das atividades), com os botões no canto direito e folga entre os dois. A página de conferência temporária foi removida depois.
+
+### Ajuste — cor de fundo própria para o cabeçalho da coluna
+
+**Problema levantado pelo usuário:** mesmo com a fonte diferente, a caixa do cabeçalho ainda parecia uma das caixas da coluna de atividades; sugeriu uma cor de fundo que a diferenciasse.
+
+**Correção:** o quadro ganhou o token `--cg-surface-raised` (`#1e4a7d`) — um tom acima da superfície da coluna (`#163754`) —, usado no fundo de `.cg-board-side-head`. A caixa do título passa a se ler como uma faixa própria acima da lista.
+
+**Verificação:** `npm run check` (lint + build + 30 grupos de teste de domínio) passa. Conferido no navegador com o quadro montado numa página temporária: a faixa do cabeçalho aparece em tom claramente distinto do resto da coluna. A página de conferência temporária foi removida depois.
+
+### Correção — estados de desabilitado iguais nos dois botões do cabeçalho
+
+**Problema levantado pelo usuário:** com as tarefas expandidas, o ícone de expandir ficava com cor de desativado e o cursor de “não permitido”; com as tarefas fechadas, o ícone de fechar **não** mostrava nenhuma dessas marcas — os dois botões se comportavam de jeito diferente.
+
+**Diagnóstico:** o botão de fechar recebia o atributo `disabled` direto no `TooltipTrigger`, e o Base UI não repassa esse atributo para o botão nativo — então ele nunca ficava desabilitado de verdade (mesmo sem o atributo, o estado desabilitado era o correto).
+
+**Correção:** os dois botões passaram a ser renderizados com `render={<button … disabled={…} />}`, e assim o atributo nativo chega ao DOM: o desabilitado vem com a cor apagada (opacidade 0,4) e o cursor de “não permitido”, igual nos dois casos.
+
+**Verificação:** `npm run check` (lint + build + 30 grupos de teste de domínio) passa. Conferido no navegador com o quadro montado numa página temporária: com as tarefas fechadas, “expandir todas” ficou ativo e “fechar todas” desabilitado (opacidade 0,4 e cursor `not-allowed`); com as tarefas expandidas, o inverso. A página de conferência temporária foi removida depois.
+
+### Ajuste — botão para desligar as linhas de grade
+
+**Problema levantado pelo usuário:** include, ao lado do controle de tela cheia, um botão “Grade” que desliga as linhas de grade do canvas do gráfico — com o rótulo em letras normais quando a grade está ligada e apagadas quando está desligada.
+
+**Correção:**
+- `SchedulePage`: estado `showGrid` (ligado por padrão) e o botão “Grade” na barra de ferramentas do quadro, depois do controle de tela cheia (com `aria-pressed` e o rótulo em `text-muted-foreground` quando desligada).
+- `TimelineBoard`: nova prop `showGrid`. Com a grade desligada, somem as linhas verticais do canvas (meses e semanas) **e as horizontais das linhas de tarefas/subtarefas**; permanecem a **linha do dia de hoje**, a **linha branca da atividade selecionada**(que segue ligando o nome da coluna de atividades ao chip) e as divisórias do cabeçalho de meses/semanas.
+
+**Verificação:** `npm run check` (lint + build + 30 grupos de teste de domínio) passa. Conferido no navegador com o quadro montado numa página temporária: com a grade ligada, 20 linhas de grade no canvas; desligada, zero linhas de grade e zero linhas horizontais de tarefas, com a linha do dia de hoje e a linha branca da atividade selecionada intactas, e o rótulo do botão apagado. A página de conferência temporária foi removida depois.
+
+### Ajuste — rolagem horizontal só no gráfico, sem laço de medição
+
+**Problemas levantados pelo usuário:**
+1. Ao acrescentar o scroll vertical da coluna de atividades, apareceu também um **scroll horizontal na página inteira (viewport)** — desnecessário: a regra do scroll horizontal (quantidade de meses em exibição) vale só para o gráfico.
+2. O texto de ajuda no rodapé do quadro foi retirado, e o gráfico e a coluna de atividades devem ocupar o espaço resultante.
+3. Ao aplicar a mudança, o **laço antigo de medição da área do gráfico voltou**: o gráfico passou a ter movimento de sanfona (desliava para a esquerda até fechar e recomeçava).
+
+**Correções:**
+- **Estrutura:** `.cg-board-inner` passou a ser uma linha flex (coluna de atividades + linha do tempo); a **linha do tempo** é o contêiner de rolagem do gráfico (`overflow: auto`), e a barra horizontal aparece só embaixo dele — nunca no quadro inteiro. A coluna de atividades mantém a sua barra vertical à esquerda. O contêiner `.cg-board-scroll` e o `.cg-board-rows` saíram.
+- **Sem laço de medição:** a largura medida vem do **quadro** (`.cg-board-inner`, que ocupa a largura do quadro e não a do conteúdo), e não da linha do tempo — medir o elemento que rola fazia a barra vertical mudar a largura medida, que mudava o conteúdo, que mudava a barra. A barra vertical do gráfico fica sempre reservada (`scrollbar-gutter: stable`, 10 px), o que torna a largura estável.
+- **Alturas fixas:** o cabeçalho de meses (`.cg-board-scale`) e o desenho (`.cg-board-canvas`) ganharam `flex: none` — como itens flex da coluna da linha do tempo, o SVG espremia o cabeçalho de 56 px para 1 px e as barras cobriam os rótulos de mês.
+- **Texto de rodapé removido:** o parágrafo de ajuda do quadro saiu, e o gráfico e a coluna passam a ocupar a altura restante.
+
+**Verificação:** `npm run check` (lint + build + 30 grupos de teste de domínio) passa. Conferido no navegador com o quadro montado numa página temporária: com 24 meses e 40 linhas, a largura do conteúdo (4788 px), a largura do contêiner (1614 px), a altura e a posição do primeiro mês ficaram constantes em 30 amostras colhidas ao longo de 2,5 s (sem a sanfona); com 3 meses e 6 linhas, o gráfico ocupou toda a largura disponível (1612 px de desenho); a barra horizontal apareceu só embaixo do gráfico e a página inteira não rolou (largura do documento igual à da janela); as linhas-guia de data continuaram alinhadas com a barra arrastada depois da rolagem horizontal. A página de conferência temporária foi removida depois.
+
+### Ajuste — novo comportamento do clique no chip
+
+**Problema levantado pelo usuário:** um clique no chip passa a **alinhar o chip com a coluna de atividades**; **dois cliques consecutivos abrem o modal de página de caderno**; e o **editor não é mais aberto com dois cliques**.
+
+**Correção:**
+- `TimelineBoard`: o clique único no chip alinha a coluna (`alignColumnToChart`) e seleciona a atividade, sem abrir modal. O temporizador de 250 ms que abria a folha de detalhes foi removido — não há mais o que adiar.
+- O duplo clique no chip passou a chamar `onOpenDetails` (a folha de caderno); a prop `onOpenTask` (editor) saiu do quadro e do `SchedulePage`. O editor continua aberto pelo botão “Editar” da linha de botões.
+- O segundo clique fora da janela de duplo clique segue desmarcando a seleção, agora sem abrir nada.
+- O duplo clique no nome da coluna e o `Enter` no nome seguem abrindo a folha de caderno.
+
+**Verificação:** `npm run check` (lint + build + 30 grupos de teste de domínio) passa. Conferido no navegador com o quadro montado numa página temporária: clique único no chip selecionou a atividade e não abriu nada (“(nada)” no registro de eventos); duplo clique no chip abriu a folha de caderno e manteve a seleção; segundo clique depois de uma pausa desmarcou sem abrir nada. A página de conferência temporária foi removida depois.

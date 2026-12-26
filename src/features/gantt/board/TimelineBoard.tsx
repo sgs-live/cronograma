@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight } from 'lucide-react'
+import { ChevronDown, ChevronRight, FoldVertical, UnfoldVertical } from 'lucide-react'
 import {
   Tooltip,
   TooltipPopup,
@@ -26,15 +26,27 @@ import {
 
 export interface TimelineBoardProps {
   rows: TimelineRow[]
-  /** Nome exibido no cabeçalho da coluna de atividades. */
-  title: string
   selectedIds: string[]
   collapsedIds: ReadonlySet<string>
   readonly: boolean
   /** Dependências a desenhar (id da predecessora e da sucessora). */
   links: { id: string; source: string; target: string }[]
+  /**
+   * Exibe os pontos de dependência sobre as barras: o círculo branco que
+   * origina o elo (arrastado até outra barra) e o ponto que o desfaz. Fora
+   * desse modo o quadro mostra apenas as barras e os elos já existentes.
+   */
+  showLinkHandles: boolean
   onSelect: (id: string) => void
-  onOpenTask: (id: string) => void
+  /** Desmarca a atividade selecionada (clique no vazio do quadro). */
+  onClearSelection: () => void
+  /** Fecha (ou abre) todas as subtarefas de uma vez. */
+  onSetAllCollapsed: (collapsed: boolean) => void
+  /**
+   * Desenha as linhas de grade do canvas. Desligadas, sobram apenas a linha
+   * do dia de hoje e a linha branca da atividade selecionada.
+   */
+  showGrid: boolean
   onToggleCollapse: (id: string) => void
   /** Move a atividade no tempo. */
   onMove: (id: string, start: string, end: string) => void
@@ -43,7 +55,7 @@ export interface TimelineBoardProps {
   /** Cria uma dependência entre duas atividades. */
   onCreateLink: (sourceId: string, targetId: string) => void
   onDeleteLink: (id: string) => void
-  /** Abre os detalhes da atividade (clique no chip, sem arrasto). */
+  /** Abre a folha de caderno da atividade (dois cliques no chip ou no nome). */
   onOpenDetails: (id: string) => void
 }
 
@@ -53,14 +65,34 @@ const HEADER_HEIGHT = MONTH_HEADER_HEIGHT + WEEK_HEADER_HEIGHT
 const TASK_BAR_HEIGHT = 16
 const SUBTASK_BAR_HEIGHT = 9
 const HANDLE_WIDTH = 8
+/**
+ * Largura mínima da área de clique do chip. Uma tarefa de um dia tem um chip
+ * de poucos pixels: sem uma área maior, clicar nela é quase impossível.
+ */
+const MIN_HIT_WIDTH = 18
 
 /* Linhas-guia de data mostradas durante o arraste da barra. */
 /** Largura da coluna de atividades (espelha o grid do quadro). */
-const SIDE_COLUMN_WIDTH = 264
+const SIDE_COLUMN_WIDTH = 288
 /** Tempo de segurada antes de as linhas-guia aparecerem. */
 const HOLD_DELAY_MS = 200
 /** Deslocamento que já caracteriza um arraste. */
 const DRAG_THRESHOLD_PX = 4
+/**
+ * Janela de tempo que separa dois cliques consecutivos de um duplo clique.
+ * Dentro dela, o segundo clique abre o editor; fora dela, desmarca a linha.
+ */
+const DOUBLE_CLICK_MS = 500
+/**
+ * Largura reservada para a barra de rolagem vertical do grafico. Ela fica
+ * sempre reservada (`scrollbar-gutter`), para que a largura medida nao
+ * dependa da presenca da barra.
+ */
+const SCROLLBAR_WIDTH = 10
+/**
+ * Titulo da coluna de atividades: o mesmo em todos os cronogramas.
+ */
+const SIDE_HEAD_LABEL = 'Tarefas/Subtarefas'
 /** Tamanho da etiqueta de data. */
 const GUIDE_LABEL_WIDTH = 44
 const GUIDE_LABEL_HEIGHT = 20
@@ -74,6 +106,8 @@ type DragMode = 'move' | 'resize-start' | 'resize-end' | 'link'
 interface DragState {
   mode: DragMode
   taskId: string
+  /** A atividade ja estava selecionada quando o clique comecou. */
+  wasSelected: boolean
   originX: number
   originY: number
   start: string
@@ -97,19 +131,22 @@ interface RowBox {
  * tarefa atravessando a faixa e as subtarefas abaixo, mais claras).
  */
 export function TimelineBoard(props: TimelineBoardProps) {
-  const { rows, title, selectedIds, collapsedIds, readonly, links, onOpenDetails, onMove } = props
+  const { rows, selectedIds, collapsedIds, readonly, links, onOpenDetails, onMove } = props
   const [drag, setDrag] = useState<DragState | null>(null)
   const dragRef = useRef<DragState | null>(null)
   const canvasRef = useRef<SVGSVGElement | null>(null)
-  const scrollRef = useRef<HTMLDivElement | null>(null)
+  // Contêiner de rolagem da linha do tempo (horizontal e vertical).
+  const timelineRef = useRef<HTMLDivElement | null>(null)
+  // O quadro, que nao depende do conteudo: e dele que vem a largura medida.
+  const innerRef = useRef<HTMLDivElement | null>(null)
   const sideRef = useRef<HTMLDivElement | null>(null)
-  const [viewport, setViewport] = useState({ width: 0, height: 0, sideWidth: 0 })
+  // Contêiner de rolagem da coluna de atividades (vertical, barra à esquerda).
+  const sideScrollRef = useRef<HTMLDivElement | null>(null)
+  const [viewport, setViewport] = useState({ width: 0, height: 0 })
   // Verdadeiro quando o chip e segurado (e nao apenas clicado).
   const holdTimerRef = useRef<number | null>(null)
   // Marca que o chip foi segurado (e nao apenas clicado).
   const holdRef = useRef(false)
-  // Um clique abre o modal da folha; dois cliques seguidos abrem o editor.
-  const detailsTimerRef = useRef<number | null>(null)
   // Linhas-guia de data visíveis enquanto a barra é arrastada.
   const [guidesVisible, setGuidesVisible] = useState(false)
   // Rolagem do quadro: as linhas-guia acompanham o conteúdo visível.
@@ -117,6 +154,76 @@ export function TimelineBoard(props: TimelineBoardProps) {
   const guidesVisibleRef = useRef(false)
 
   const selected = useMemo(() => new Set(selectedIds), [selectedIds])
+
+  // Tarefas que têm subtarefas e quantas delas estão fechadas: os botões
+  // do cabeçalho só ficam ativos quando há o que expandir ou fechar.
+  const collapsibleIds = useMemo(
+    () => rows.filter((row) => row.kind === 'task' && row.hasChildren).map((row) => row.id),
+    [rows],
+  )
+  const collapsedCount = useMemo(
+    () => collapsibleIds.filter((id) => collapsedIds.has(id)).length,
+    [collapsibleIds, collapsedIds],
+  )
+  const canExpandAll = collapsedCount > 0
+  const canCollapseAll = collapsedCount < collapsibleIds.length
+  // Ultimo clique em uma atividade: distingue o segundo clique do duplo.
+  const lastClickRef = useRef<{ id: string; at: number } | null>(null)
+
+  /**
+   * Registra um clique na atividade e diz se ele repete o clique anterior na
+   * mesma atividade dentro da janela de duplo clique.
+   */
+  const noteClick = useCallback((id: string): boolean => {
+    const now = Date.now()
+    const last = lastClickRef.current
+    lastClickRef.current = { id, at: now }
+    return Boolean(last && last.id === id && now - last.at <= DOUBLE_CLICK_MS)
+  }, [])
+
+  /**
+   * Alinha o grafico com a coluna de atividades: as duas usam a mesma
+   * disposicao de linhas, entao igualar as posicoes de rolagem coloca a
+   * atividade escolhida na mesma altura dos dois lados.
+   */
+  const alignChartToColumn = useCallback(() => {
+    const side = sideScrollRef.current
+    const timeline = timelineRef.current
+    if (!side || !timeline) return
+    if (Math.abs(timeline.scrollTop - side.scrollTop) > 1) timeline.scrollTop = side.scrollTop
+  }, [])
+
+  /**
+   * Alinha a coluna de atividades com o grafico: as duas usam a mesma
+   * disposicao de linhas, entao igualar as posicoes de rolagem coloca a
+   * atividade do chip na mesma altura do nome, do lado esquerdo.
+   */
+  const alignColumnToChart = useCallback(() => {
+    const side = sideScrollRef.current
+    const timeline = timelineRef.current
+    if (!side || !timeline) return
+    if (Math.abs(side.scrollTop - timeline.scrollTop) > 1) side.scrollTop = timeline.scrollTop
+  }, [])
+
+  /**
+   * Clique na lista de atividades: seleciona a linha ou, quando a mesma
+   * atividade ja esta selecionada e o clique nao forma um duplo clique,
+   * desmarca.
+   */
+  const selectFromList = useCallback(
+    (id: string) => {
+      // O grafico e alinhado com a coluna no momento do clique: a atividade
+      // escolhida passa a ficar na mesma altura dos dois lados.
+      alignChartToColumn()
+      const repeated = noteClick(id)
+      if (!repeated && selected.has(id)) {
+        props.onClearSelection()
+        return
+      }
+      props.onSelect(id)
+    },
+    [alignChartToColumn, noteClick, props, selected],
+  )
 
   // Espelho do estado das linhas-guia para o handler de rolagem.
   useEffect(() => {
@@ -126,24 +233,28 @@ export function TimelineBoard(props: TimelineBoardProps) {
   // Mede a área disponível: o quadro ocupa todo o espaço da tela e o que
   // sobra vira rolagem (horizontal nos meses, vertical nas linhas).
   useEffect(() => {
-    const element = scrollRef.current
-    if (!element) return
+    const inner = innerRef.current
+    const timeline = timelineRef.current
+    if (!inner || !timeline) return
     const measure = () => {
-      // clientWidth/clientHeight já descontam as barras de rolagem.
+      /**
+       * A largura vem do quadro (e não do conteúdo): medir a área disponível
+       * e, ao mesmo tempo, deixar o conteúdo definir a largura cria um laço
+       * de medição — a barra vertical do gráfico muda a largura medida, que
+       * muda o conteúdo, que muda a barra (a "sanfona").
+       */
       const next = {
-        width: element.clientWidth,
-        height: element.clientHeight,
-        sideWidth: sideRef.current?.offsetWidth ?? 0,
+        width: inner.clientWidth - (sideRef.current?.offsetWidth ?? 0) - SCROLLBAR_WIDTH,
+        height: timeline.clientHeight,
       }
       setViewport((prev) =>
-        prev.width === next.width && prev.height === next.height && prev.sideWidth === next.sideWidth
-          ? prev
-          : next,
+        prev.width === next.width && prev.height === next.height ? prev : next,
       )
     }
     measure()
     const observer = new ResizeObserver(measure)
-    observer.observe(element)
+    observer.observe(inner)
+    observer.observe(timeline)
     return () => observer.disconnect()
   }, [])
 
@@ -156,8 +267,8 @@ export function TimelineBoard(props: TimelineBoardProps) {
   // A margem de 2px evita que o conteúdo ultrapasse a área por fração de pixel
   // (o que faria a barra de rolagem horizontal oscilar).
   const scale = useMemo(
-    () => buildTimelineScale(fittedRows, Math.max(0, viewport.width - viewport.sideWidth - 2)),
-    [fittedRows, viewport.width, viewport.sideWidth],
+    () => buildTimelineScale(fittedRows, Math.max(0, viewport.width - 2)),
+    [fittedRows, viewport.width],
   )
 
   const { boxes, totalHeight } = useMemo(() => {
@@ -215,9 +326,9 @@ export function TimelineBoard(props: TimelineBoardProps) {
     return { x: event.clientX - rect.left, y: event.clientY - rect.top }
   }, [])
 
-  /** Mantem a posicao de rolagem do quadro em dia (usada pelas linhas-guia). */
+  /** Mantem a posicao de rolagem do grafico em dia (usada pelas linhas-guia). */
   const syncScroll = useCallback(() => {
-    const element = scrollRef.current
+    const element = timelineRef.current
     if (!element) return
     setScrollPos({ left: element.scrollLeft, top: element.scrollTop })
   }, [])
@@ -244,36 +355,14 @@ export function TimelineBoard(props: TimelineBoardProps) {
     holdRef.current = false
   }, [])
 
-  /**
-   * Um clique abre o modal da folha de caderno. O pequeno atraso permite
-   * distinguir um clique de um duplo clique (que abre o editor).
-   */
-  const scheduleDetails = useCallback(
-    (id: string) => {
-      if (detailsTimerRef.current !== null) window.clearTimeout(detailsTimerRef.current)
-      detailsTimerRef.current = window.setTimeout(() => {
-        detailsTimerRef.current = null
-        onOpenDetails(id)
-      }, 250)
-    },
-    [onOpenDetails],
-  )
-
-  /** Cancela a abertura do modal (usado quando o duplo clique abre o editor). */
-  const cancelDetails = useCallback(() => {
-    if (detailsTimerRef.current !== null) {
-      window.clearTimeout(detailsTimerRef.current)
-      detailsTimerRef.current = null
-    }
-  }, [])
-
   const beginDrag = useCallback(
-    (mode: DragMode, box: RowBox, event: React.PointerEvent) => {
+    (mode: DragMode, box: RowBox, event: React.PointerEvent, wasSelected = false) => {
       if (readonly || !box.row.start || !box.row.end) return
       const position = pointerPosition(event)
       const state: DragState = {
         mode,
         taskId: box.id,
+        wasSelected,
         originX: position.x,
         originY: position.y,
         start: box.row.start,
@@ -337,7 +426,19 @@ export function TimelineBoard(props: TimelineBoardProps) {
       if (state.mode === 'move') {
         const movedX = Math.abs(state.pointerX - state.originX)
         const movedY = Math.abs(state.pointerY - state.originY)
-        if (!wasHeld && movedX < 4 && movedY < 4) scheduleDetails(state.taskId)
+        if (!wasHeld && movedX < 4 && movedY < 4) {
+          // O clique no chip alinha a coluna de atividades com o chip,
+          // para que o nome da atividade fique na mesma altura.
+          alignColumnToChart()
+          // Um segundo clique na mesma atividade, fora do duplo clique,
+          // desmarca a linha; dois cliques seguidos abrem a folha de
+          // caderno e mantem a selecao.
+          const repeated = noteClick(state.taskId)
+          if (!repeated && state.wasSelected) {
+            props.onClearSelection()
+            return
+          }
+        }
         return
       }
 
@@ -350,7 +451,7 @@ export function TimelineBoard(props: TimelineBoardProps) {
         props.onCreateLink(state.taskId, targetId)
       }
     },
-    [boxes, clearHold, pointerPosition, props, scheduleDetails],
+    [alignColumnToChart, boxes, clearHold, noteClick, pointerPosition, props],
   )
 
   /**
@@ -398,9 +499,8 @@ export function TimelineBoard(props: TimelineBoardProps) {
   useEffect(
     () => () => {
       clearHold()
-      cancelDetails()
     },
-    [cancelDetails, clearHold],
+    [clearHold],
   )
 
   const todayX = useMemo(() => {
@@ -412,93 +512,151 @@ export function TimelineBoard(props: TimelineBoardProps) {
 
   return (
     <div className="cg-board">
-      <div
-        className="cg-board-scroll"
-        ref={scrollRef}
-        onScroll={(event) => {
-          // As linhas-guia precisam da rolagem para acompanhar o conteudo.
-          if (!guidesVisibleRef.current) return
-          const element = event.currentTarget
-          setScrollPos({ left: element.scrollLeft, top: element.scrollTop })
-        }}
-      >
-        <div className="cg-board-inner">
+      <div className="cg-board-inner" ref={innerRef}>
           {/* Coluna de atividades */}
-          <div className="cg-board-side" ref={sideRef}>
-            <div className="cg-board-side-head">{title}</div>
-            <TooltipProvider delay={300}>
-              {fittedRows.map((row) => {
-                const isSelected = selected.has(row.id)
-                return (
-                  <div
-                    key={row.id}
-                    className={
-                      'cg-board-row ' +
-                      (row.kind === 'task' ? 'cg-board-row-task' : 'cg-board-row-subtask') +
-                      (isSelected ? ' cg-board-row-selected' : '')
-                    }
-                    style={{ height: row.height }}
-                    onClick={() => {
-                      // Um clique apenas seleciona a linha.
-                      props.onSelect(row.id)
-                    }}
-                    onDoubleClick={() => {
-                      // Dois cliques abrem o modal da folha de caderno.
-                      cancelDetails()
-                      onOpenDetails(row.id)
-                    }}
-                  >
-                    {row.kind === 'task' && row.hasChildren ? (
+          <div
+            className="cg-board-side"
+            ref={sideRef}
+            onClick={(event) => {
+              // O espaço vazio da coluna de atividades também desmarca.
+              if (event.target === event.currentTarget) props.onClearSelection()
+            }}
+          >
+            <div className="cg-board-side-head">
+              <span className="cg-board-side-head-title">{SIDE_HEAD_LABEL}</span>
+              <div className="cg-board-side-head-actions">
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
                       <button
                         type="button"
-                        className="cg-board-chevron"
-                        aria-label={collapsedIds.has(row.id) ? 'Expandir subtarefas' : 'Recolher subtarefas'}
-                        onClick={(event) => {
-                          event.stopPropagation()
-                          props.onToggleCollapse(row.id)
-                        }}
-                      >
-                        {collapsedIds.has(row.id) ? (
-                          <ChevronRight aria-hidden="true" />
-                        ) : (
-                          <ChevronDown aria-hidden="true" />
-                        )}
-                      </button>
-                    ) : null}
-                    <span className="cg-board-row-name">
-                      <Tooltip>
-                        <TooltipTrigger
+                        className="cg-board-head-btn"
+                        aria-label="Expandir todas as subtarefas"
+                        disabled={!canExpandAll}
+                        onClick={() => props.onSetAllCollapsed(false)}
+                      />
+                    }
+                  >
+                    <UnfoldVertical aria-hidden="true" />
+                  </TooltipTrigger>
+                  <TooltipPortal>
+                    <TooltipPositioner side="bottom" sideOffset={6}>
+                      <TooltipPopup>Expandir todas as subtarefas</TooltipPopup>
+                    </TooltipPositioner>
+                  </TooltipPortal>
+                </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <button
+                        type="button"
+                        className="cg-board-head-btn"
+                        aria-label="Fechar todas as subtarefas"
+                        disabled={!canCollapseAll}
+                        onClick={() => props.onSetAllCollapsed(true)}
+                      />
+                    }
+                  >
+                    <FoldVertical aria-hidden="true" />
+                  </TooltipTrigger>
+                  <TooltipPortal>
+                    <TooltipPositioner side="bottom" sideOffset={6}>
+                      <TooltipPopup>Fechar todas as subtarefas</TooltipPopup>
+                    </TooltipPositioner>
+                  </TooltipPortal>
+                </Tooltip>
+              </div>
+            </div>
+            <TooltipProvider delay={300}>
+              <div
+                className="cg-board-side-rows"
+                ref={sideScrollRef}
+                onClick={(event) => {
+                  // O espaço vazio abaixo das linhas também desmarca.
+                  if (event.target === event.currentTarget) props.onClearSelection()
+                }}
+              >
+                {fittedRows.map((row) => {
+                  const isSelected = selected.has(row.id)
+                  return (
+                    <div
+                      key={row.id}
+                      className={
+                        'cg-board-row ' +
+                        (row.kind === 'task' ? 'cg-board-row-task' : 'cg-board-row-subtask') +
+                        (isSelected ? ' cg-board-row-selected' : '')
+                      }
+                      style={{ height: row.height }}
+                      onClick={() => {
+                        // Um clique seleciona a linha; um segundo clique, fora
+                        // do duplo clique, desmarca.
+                        selectFromList(row.id)
+                      }}
+                      onDoubleClick={() => {
+                        // Dois cliques abrem o modal da folha de caderno.
+                        onOpenDetails(row.id)
+                      }}
+                    >
+                      {row.kind === 'task' && row.hasChildren ? (
+                        <button
                           type="button"
-                          className="cg-board-row-name-btn"
+                          className="cg-board-chevron"
+                          aria-label={collapsedIds.has(row.id) ? 'Expandir subtarefas' : 'Recolher subtarefas'}
                           onClick={(event) => {
-                            // Um clique na linha apenas seleciona a atividade.
                             event.stopPropagation()
-                            props.onSelect(row.id)
-                          }}
-                          onKeyDown={(event) => {
-                            // Pelo teclado, o nome abre a folha de caderno.
-                            if (event.key !== 'Enter') return
-                            event.preventDefault()
-                            onOpenDetails(row.id)
+                            props.onToggleCollapse(row.id)
                           }}
                         >
-                          {row.title}
-                        </TooltipTrigger>
-                        <TooltipPortal>
-                          <TooltipPositioner side="right" sideOffset={8}>
-                            <TooltipPopup>{row.title}</TooltipPopup>
-                          </TooltipPositioner>
-                        </TooltipPortal>
-                      </Tooltip>
-                    </span>
-                  </div>
-                )
-              })}
+                          {collapsedIds.has(row.id) ? (
+                            <ChevronRight aria-hidden="true" />
+                          ) : (
+                            <ChevronDown aria-hidden="true" />
+                          )}
+                        </button>
+                      ) : null}
+                      <span className="cg-board-row-name">
+                        <Tooltip>
+                          <TooltipTrigger
+                            type="button"
+                            className="cg-board-row-name-btn"
+                            onClick={(event) => {
+                              // Um clique na linha apenas seleciona a atividade.
+                              event.stopPropagation()
+                              selectFromList(row.id)
+                            }}
+                            onKeyDown={(event) => {
+                              // Pelo teclado, o nome abre a folha de caderno.
+                              if (event.key !== 'Enter') return
+                              event.preventDefault()
+                              onOpenDetails(row.id)
+                            }}
+                          >
+                            {row.title}
+                          </TooltipTrigger>
+                          <TooltipPortal>
+                            <TooltipPositioner side="right" sideOffset={8}>
+                              <TooltipPopup>{row.title}</TooltipPopup>
+                            </TooltipPositioner>
+                          </TooltipPortal>
+                        </Tooltip>
+                      </span>
+                    </div>
+                  )
+                })}
+              </div>
             </TooltipProvider>
           </div>
 
           {/* Linha do tempo */}
-          <div>
+          <div
+            className="cg-board-timeline"
+            ref={timelineRef}
+            onScroll={() => {
+              // As linhas-guia precisam da rolagem para acompanhar o conteudo.
+              if (!guidesVisibleRef.current) return
+              syncScroll()
+            }}
+          >
             <div className="cg-board-scale" style={{ width: contentWidth, height: HEADER_HEIGHT }}>
               {scale.months.map((month) => (
                 <div
@@ -532,6 +690,15 @@ export function TimelineBoard(props: TimelineBoardProps) {
               height={totalHeight}
               role="img"
               aria-label="Linha do tempo do cronograma"
+              onPointerDown={(event) => {
+                // Clique no vazio do gráfico desmarca a atividade selecionada.
+                // Só as peças da atividade (barra, rótulo e pontos de elo)
+                // preservam a seleção.
+                const target = event.target as Element | null
+                const onActivity = target?.closest?.('.cg-bar-group, .cg-link-group')
+                if (onActivity) return
+                props.onClearSelection()
+              }}
               onPointerMove={(event) => {
                 if (dragRef.current) handlePointerMove(event.nativeEvent)
               }}
@@ -539,47 +706,83 @@ export function TimelineBoard(props: TimelineBoardProps) {
                 if (dragRef.current) handlePointerUp(event.nativeEvent)
               }}
             >
-              {/* Grade vertical */}
+              {/* Grade vertical: some quando a grade e desligada (a linha do dia
+                  de hoje permanece). */}
               <g>
-                {scale.months.map((month) => (
-                  <line
-                    key={month.key}
-                    x1={month.x}
-                    y1={0}
-                    x2={month.x}
-                    y2={totalHeight}
-                    className="cg-grid-line"
-                  />
-                ))}
-                {scale.months.map((month) =>
-                  [1, 2, 3].map((index) => (
-                    <line
-                      key={month.key + '-W' + index}
-                      x1={month.x + (index / 4) * month.width}
-                      y1={0}
-                      x2={month.x + (index / 4) * month.width}
-                      y2={totalHeight}
-                      className="cg-grid-line"
-                      opacity={0.35}
-                    />
-                  )),
-                )}
+                {props.showGrid
+                  ? scale.months.map((month) => (
+                      <line
+                        key={month.key}
+                        x1={month.x}
+                        y1={0}
+                        x2={month.x}
+                        y2={totalHeight}
+                        className="cg-grid-line"
+                      />
+                    ))
+                  : null}
+                {props.showGrid
+                  ? scale.months.map((month) =>
+                      [1, 2, 3].map((index) => (
+                        <line
+                          key={month.key + '-W' + index}
+                          x1={month.x + (index / 4) * month.width}
+                          y1={0}
+                          x2={month.x + (index / 4) * month.width}
+                          y2={totalHeight}
+                          className="cg-grid-line"
+                          opacity={0.35}
+                        />
+                      )),
+                    )
+                  : null}
                 {todayX !== null ? (
                   <line x1={todayX} y1={0} x2={todayX} y2={totalHeight} className="cg-today-line" />
                 ) : null}
               </g>
 
               {/* Linha de cada linha: atravessa a faixa inteira (tarefa e subtarefa) */}
-              {boxes.map((box) => (
-                <line
-                  key={'line-' + box.id}
-                  x1={0}
-                  y1={box.y + box.height / 2}
-                  x2={scale.width}
-                  y2={box.y + box.height / 2}
-                  className="cg-row-line"
-                />
-              ))}
+              {boxes.map((box) => {
+                const y = box.y + box.height / 2
+                if (!selected.has(box.id)) {
+                  // Com a grade desligada, as linhas horizontais das linhas
+                  // de tarefas e subtarefas somem tambem.
+                  if (!props.showGrid) return null
+                  return (
+                    <line
+                      key={'line-' + box.id}
+                      x1={0}
+                      y1={y}
+                      x2={scale.width}
+                      y2={y}
+                      className="cg-row-line"
+                    />
+                  )
+                }
+                // A linha branca é interrompida no chip: a barra é translúcida
+                // e a linha atravessando o meio dela pareceria cortá-la.
+                const hasBar = Boolean(box.row.start && box.row.end)
+                const barLeft = hasBar ? Math.max(0, box.x) : 0
+                const barRight = hasBar
+                  ? Math.min(scale.width, box.x + Math.max(box.width, 3))
+                  : scale.width
+                return (
+                  <g key={'line-' + box.id}>
+                    <line x1={0} y1={y} x2={barLeft} y2={y} className="cg-row-line cg-row-line-selected" />
+                    {barRight < scale.width ? (
+                      <line
+                        x1={barRight}
+                        y1={y}
+                        x2={scale.width}
+                        y2={y}
+                        className="cg-row-line cg-row-line-selected"
+                      />
+                    ) : null}
+                  </g>
+                )
+              })}
+
+
 
               {/* Elos de dependência entre subtarefas (desenhados sob as barras) */}
               <g>
@@ -610,6 +813,14 @@ export function TimelineBoard(props: TimelineBoardProps) {
                   const progress = Math.min(100, Math.max(0, row.progress))
                   const doneWidth = (box.width * progress) / 100
                   const isSelected = selected.has(row.id)
+                  // O desenho do chip e a sua area de clique: a area e maior
+                  // (e transparente), para que uma tarefa de um dia continue
+                  // facil de acertar. Nos chips curtos, os punhos de
+                  // redimensionamento encolhem para nao cobri-la.
+                  const barWidth = Math.max(box.width, 3)
+                  const hitWidth = Math.max(barWidth, MIN_HIT_WIDTH)
+                  const hitX = Math.max(0, box.x + barWidth / 2 - hitWidth / 2)
+                  const handleWidth = Math.min(HANDLE_WIDTH, Math.max(3, barWidth / 3))
                   // Barra sendo segurada para o arraste.
                   const isGrabbing = drag?.mode === 'move' && drag.taskId === row.id
                   return (
@@ -626,7 +837,7 @@ export function TimelineBoard(props: TimelineBoardProps) {
                       <rect
                         x={box.x}
                         y={barY}
-                        width={Math.max(box.width, 3)}
+                        width={barWidth}
                         height={barHeight}
                         rx={barHeight / 2}
                         className={
@@ -635,14 +846,22 @@ export function TimelineBoard(props: TimelineBoardProps) {
                           (isGrabbing ? ' cg-bar-grabbing' : '')
                         }
                         fill={withAlpha(row.color, PENDING_BAR_OPACITY)}
+                      />
+                      {/* Área de clique do chip: maior que o desenho. */}
+                      <rect
+                        x={hitX}
+                        y={barY}
+                        width={hitWidth}
+                        height={barHeight}
+                        className="cg-bar-hit"
                         onPointerDown={(event) => {
+                          const wasSelected = selected.has(row.id)
                           props.onSelect(row.id)
-                          beginDrag('move', box, event)
+                          beginDrag('move', box, event, wasSelected)
                         }}
                         onDoubleClick={() => {
-                          // Dois cliques seguidos abrem o editor.
-                          cancelDetails()
-                          props.onOpenTask(row.id)
+                          // Dois cliques seguidos abrem a folha de caderno.
+                          props.onOpenDetails(row.id)
                         }}
                       >
                         {/* Nome completo da atividade (dica nativa do chip). */}
@@ -690,9 +909,9 @@ export function TimelineBoard(props: TimelineBoardProps) {
                           {row.kind === 'subtask' ? (
                             <>
                               <rect
-                                x={box.x - HANDLE_WIDTH / 2}
+                                x={box.x - handleWidth / 2}
                                 y={barY}
-                                width={HANDLE_WIDTH}
+                                width={handleWidth}
                                 height={barHeight}
                                 className="cg-bar-handle"
                                 onPointerDown={(event) => {
@@ -701,9 +920,9 @@ export function TimelineBoard(props: TimelineBoardProps) {
                                 }}
                               />
                               <rect
-                                x={box.x + box.width - HANDLE_WIDTH / 2}
+                                x={box.x + barWidth - handleWidth / 2}
                                 y={barY}
-                                width={HANDLE_WIDTH}
+                                width={handleWidth}
                                 height={barHeight}
                                 className="cg-bar-handle"
                                 onPointerDown={(event) => {
@@ -713,31 +932,36 @@ export function TimelineBoard(props: TimelineBoardProps) {
                               />
                             </>
                           ) : null}
-                          <circle
-                            cx={box.x + box.width}
-                            cy={barY - 5}
-                            r={3.5}
-                            fill="#eaf1f8"
-                            className="cg-link-create"
-                            onPointerDown={(event) => {
-                              const position = pointerPosition(event)
-                              const state: DragState = {
-                                mode: 'link',
-                                taskId: box.id,
-                                originX: position.x,
-                                originY: position.y,
-                                start: row.start ?? '',
-                                end: row.end ?? '',
-                                pointerX: position.x,
-                                pointerY: position.y,
-                              }
-                              dragRef.current = state
-                              setDrag(state)
-                              event.preventDefault()
-                            }}
-                          >
-                            <title>Arrastar até outra atividade para criar dependência</title>
-                          </circle>
+                          {/* O círculo que origina o elo só aparece quando os pontos
+                              de dependência estão solicitados. */}
+                          {props.showLinkHandles ? (
+                            <circle
+                              cx={box.x + box.width}
+                              cy={barY - 5}
+                              r={3.5}
+                              fill="#eaf1f8"
+                              className="cg-link-create"
+                              onPointerDown={(event) => {
+                                const position = pointerPosition(event)
+                                const state: DragState = {
+                                  mode: 'link',
+                                  taskId: box.id,
+                                  wasSelected: false,
+                                  originX: position.x,
+                                  originY: position.y,
+                                  start: row.start ?? '',
+                                  end: row.end ?? '',
+                                  pointerX: position.x,
+                                  pointerY: position.y,
+                                }
+                                dragRef.current = state
+                                setDrag(state)
+                                event.preventDefault()
+                              }}
+                            >
+                              <title>Arrastar até outra atividade para criar dependência</title>
+                            </circle>
+                          ) : null}
                         </>
                       )}
                     </g>
@@ -747,7 +971,7 @@ export function TimelineBoard(props: TimelineBoardProps) {
 
               {/* Pontos que desfazem a dependência (acima das barras, para receber o clique) */}
               <g>
-                {readonly
+                {readonly || !props.showLinkHandles
                   ? null
                   : links.map((link) => {
                   const from = boxById.get(link.source)
@@ -788,7 +1012,6 @@ export function TimelineBoard(props: TimelineBoardProps) {
             </svg>
           </div>
         </div>
-      </div>
       {guides ? (
         <div
           className="cg-drag-guides"

@@ -2,6 +2,7 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
+@import "@fontsource-variable/figtree";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -137,6 +138,16 @@
   html {
     @apply font-sans;
     }
+  /* Campos numéricos sem setas de incremento: o valor é digitado. */
+  input[type='number'] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+  input[type='number']::-webkit-outer-spin-button,
+  input[type='number']::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
 }
 
 /* Scrollbar no tom do quadro (Chrome e Safari) */
@@ -187,8 +198,14 @@
  * ============================================================================= */
 .cg-board {
   --cg-surface: #163754;
+  /* Faixa do cabecalho da coluna de atividades: um tom acima da coluna,
+     para separar a caixa do titulo das linhas de atividades. */
+  --cg-surface-raised: #1e4a7d;
   /* As linhas-guia ficam presas ao quadro e nunca recebem o ponteiro. */
   position: relative;
+  /* O quadro nao rola: as linhas-guia que saem da area visivel nao podem
+     abrir uma rolagem horizontal na pagina inteira. */
+  overflow: hidden;
   --cg-grid: #1d5d8e;
   --cg-grid-strong: #206aa1;
   --cg-task-line: #1e5f92;
@@ -202,53 +219,111 @@
   background: var(--cg-surface);
 }
 
-.cg-board-scroll {
-  overflow: auto;
-  height: 100%;
-  min-height: 0;
-  /* O contêiner de rolagem segue a largura do quadro (e não a do conteúdo):
-     medir a área disponível e, ao mesmo tempo, deixar o conteúdo definir a
-     largura do contêiner cria um laço de medição que encolhe o gráfico. */
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
 .cg-board-inner {
-  display: grid;
-  grid-template-columns: 264px max-content;
-  min-width: 100%;
+  /* Coluna de atividades e grafico lado a lado: a rolagem horizontal do
+     grafico nao arrasta a coluna nem o quadro inteiro. */
+  display: flex;
+  /* Ocupa a largura do quadro, e nao a do conteudo: e essa largura que
+     alimenta a medicao da escala (e o que impede o laco). */
+  flex: 1;
+  min-width: 0;
+  height: 100%;
 }
 
 /* Coluna de atividades */
 .cg-board-side {
-  position: sticky;
-  left: 0;
   z-index: 3;
+  display: flex;
+  flex-direction: column;
+  width: 288px;
+  flex: none;
+  height: 100%;
+  min-height: 0;
   background: var(--cg-surface);
   border-right: 1px solid var(--cg-grid);
 }
 
+/* Rolagem vertical da coluna de atividades: a barra fica no lado esquerdo
+   da coluna (a direcao invertida e o que a traz para ca), com o mesmo
+   desenho da barra do grafico. */
+.cg-board-side-rows {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  direction: rtl;
+}
+
 .cg-board-side-head {
-  /* Fica preso ao topo: as etiquetas de data seguem o cabeçalho na rolagem. */
-  position: sticky;
-  top: 0;
   z-index: 4;
-  background: var(--cg-surface);
+  background: var(--cg-surface-raised);
   height: 56px;
   display: flex;
   align-items: center;
-  padding: 0 16px;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 12px;
   border-bottom: 1px solid var(--cg-grid);
   color: var(--cg-head);
   font-size: 13px;
   font-weight: 500;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  letter-spacing: 0.04em;
   line-height: 1.15;
   white-space: pre-line;
 }
 
+/* O titulo do cabecalho usa outra fonte (Figtree) e fica a esquerda, para
+   nao se confundir com o nome das atividades. */
+.cg-board-side-head-title {
+  min-width: 0;
+  font-family: 'Figtree Variable', Figtree, sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--cg-head);
+}
+
+/* Botoes de expandir e fechar todas as subtarefas. */
+.cg-board-side-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.cg-board-head-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--cg-text-muted);
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.cg-board-head-btn:hover:not(:disabled) {
+  background: rgba(32, 106, 161, 0.28);
+  color: var(--cg-head);
+}
+
+.cg-board-head-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.cg-board-head-btn:focus-visible {
+  outline: 2px solid var(--cg-grid-strong);
+  outline-offset: 1px;
+}
+
 .cg-board-row {
+  /* A coluna de atividades rola com a direcao invertida (barra a esquerda);
+     as linhas mantem o conteudo na direcao normal. */
+  direction: ltr;
   display: flex;
   align-items: center;
   padding: 0 16px;
@@ -327,11 +402,27 @@
   height: 13px;
 }
 
+/* Linha do tempo: e o unico contêiner de rolagem do grafico — a barra
+   horizontal aparece so embaixo do grafico, nunca no quadro inteiro. */
+.cg-board-timeline {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  overflow: auto;
+  /* A barra vertical fica sempre reservada: a largura medida não pode
+     depender de ela existir, senão a medição e o conteúdo se alimentam. */
+  scrollbar-gutter: stable;
+}
+
 /* Cabeçalho da escala */
 .cg-board-scale {
   position: sticky;
   top: 0;
   z-index: 2;
+  /* Altura fixa: como item flex, o SVG poderia espremer o cabeçalho. */
+  flex: none;
   background: var(--cg-surface);
   border-bottom: 1px solid var(--cg-grid);
 }
@@ -363,6 +454,8 @@
 
 .cg-board-canvas {
   display: block;
+  /* A altura do desenho e o proprio conteudo: ele nao encolhe nem estica. */
+  flex: none;
   /* O desenho pode passar da borda do SVG (punhos de redimensionamento à
      esquerda): sem isso, o punho da primeira barra fica cortado. */
   overflow: visible;
@@ -371,6 +464,14 @@
 /* Barras e linhas */
 .cg-bar {
   /* Ponteiro normal de dedo apontado (nao muda ao clicar ou segurar). */
+  cursor: pointer;
+}
+
+/* Area de clique do chip: transparente e maior que o desenho, para que uma
+   tarefa de um dia (um chip de poucos pixels) continue facil de acertar. */
+.cg-bar-hit {
+  fill: transparent;
+  pointer-events: all;
   cursor: pointer;
 }
 
@@ -434,6 +535,12 @@
 .cg-row-line {
   stroke: var(--cg-task-line);
   stroke-width: 1;
+}
+
+/* Linha da faixa selecionada: o mesmo branco do contorno do chip. */
+.cg-row-line-selected {
+  stroke: #f2f6fb;
+  stroke-width: 2;
 }
 
 .cg-grid-line {
@@ -1094,5 +1201,397 @@
 
   .tdm-composer + .tdm-rule {
     margin-left: 0;
+  }
+}
+
+/* =============================================================================
+ * Prancheta: modal de edicao da atividade.
+ * Mesma identidade do caderno (papel creme e azul), em forma de prancheta
+ * de planejamento. Todos os valores visuais vivem aqui; o componente so
+ * monta a estrutura.
+ * ============================================================================= */
+
+.prc-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: #0b1a30;
+}
+
+.prc-popup {
+  position: fixed;
+  inset: 0;
+  z-index: 61;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  overflow-y: auto;
+  outline: none;
+}
+
+/* Prancheta */
+.prc-clipboard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 1040px;
+  max-height: calc(100dvh - 48px);
+  padding: 40px 18px 18px;
+  background: #31517c;
+  border-radius: 22px;
+  box-shadow: 0 30px 80px rgba(3, 10, 25, 0.6);
+}
+
+/* Prendedor metalico, sobrepondo a borda superior. */
+.prc-clip {
+  position: absolute;
+  top: -12px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 200px;
+  height: 56px;
+  pointer-events: none;
+}
+
+.prc-clip img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Folha de papel */
+.prc-sheet {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 20px;
+  min-height: 0;
+  padding: 28px 36px 20px;
+  overflow-y: auto;
+  background: #f8f5ed;
+  border-radius: 6px;
+  color: #17233f;
+  font-family: 'Figtree Variable', Figtree, sans-serif;
+}
+
+/* Cabecalho */
+.prc-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid #d6d2c6;
+}
+
+.prc-head-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  flex: none;
+  border-radius: 50%;
+  background: #6d28d9;
+}
+
+.prc-head-title {
+  margin: 0;
+  flex: 1;
+  font-size: 24px;
+  font-weight: 700;
+  color: #17233f;
+}
+
+.prc-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  padding: 0;
+  border: 1px solid #b9c0d0;
+  border-radius: 50%;
+  background: #fff;
+  color: #17233f;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.prc-close:hover {
+  background: #efece3;
+}
+
+/* Corpo em duas colunas */
+.prc-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 40px;
+  flex: 1;
+  min-height: 0;
+}
+
+.prc-col {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-height: 0;
+}
+
+.prc-col-right {
+  gap: 22px;
+}
+
+/* Campos */
+.prc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.prc-field-grow {
+  flex: 1;
+  min-height: 0;
+}
+
+.prc-label {
+  font-size: 15px;
+  font-weight: 600;
+  color: #17233f;
+}
+
+.prc-label-regular {
+  font-weight: 400;
+}
+
+.prc-help {
+  font-size: 13px;
+  font-weight: 400;
+  color: #525c70;
+}
+
+.prc-input,
+.prc-select,
+.prc-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  height: 44px;
+  padding: 0 14px;
+  border: 1px solid #b9c0d0;
+  border-radius: 10px;
+  background: #fff;
+  color: #17233f;
+  font-family: inherit;
+  font-size: 15px;
+}
+
+.prc-input::placeholder,
+.prc-textarea::placeholder {
+  color: #8a94a3;
+}
+
+.prc-input:disabled,
+.prc-select:disabled,
+.prc-textarea:disabled {
+  background: #ebe8df;
+  color: #525c70;
+  cursor: not-allowed;
+}
+
+.prc-input-name {
+  font-size: 20px;
+  font-weight: 700;
+}
+
+/* Descricao pautada: uma linha a cada 34 px. */
+.prc-textarea {
+  height: auto;
+  flex: 1;
+  min-height: 120px;
+  padding: 4px 14px;
+  line-height: 34px;
+  resize: none;
+  background-image: repeating-linear-gradient(#fff 0 33px, #cfd8ea 33px 34px);
+}
+
+/* Periodo */
+.prc-period {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+/* Progresso */
+.prc-progress {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.prc-range {
+  flex: 1;
+  height: 44px;
+  accent-color: #1d4ed8;
+}
+
+.prc-progress-number {
+  width: 96px;
+  flex: none;
+}
+
+/* Cores */
+.prc-swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 44px);
+  gap: 14px 18px;
+  padding: 6px 3px;
+}
+
+.prc-swatch {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 3px solid #f8f5ed;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #b9c0d0;
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+
+.prc-swatch:hover {
+  transform: scale(1.05);
+}
+
+.prc-swatch[aria-pressed='true'] {
+  box-shadow: 0 0 0 3px #17233f;
+}
+
+.prc-swatch:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+  transform: none;
+}
+
+/* Botoes */
+.prc-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.prc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 20px;
+  border: 1px solid #b9c0d0;
+  border-radius: 10px;
+  background: #fff;
+  color: #17233f;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.prc-btn:hover:not(:disabled) {
+  background: #efece3;
+}
+
+.prc-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.prc-btn-primary {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: #fff;
+}
+
+.prc-btn-primary:hover:not(:disabled) {
+  background: #1e40af;
+  border-color: #1e40af;
+}
+
+/* Foco visivel em todos os controles */
+.prc-close:focus-visible,
+.prc-btn:focus-visible,
+.prc-input:focus-visible,
+.prc-select:focus-visible,
+.prc-textarea:focus-visible,
+.prc-swatch:focus-visible,
+.prc-range:focus-visible {
+  outline: 2px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+/* Erro de validacao */
+.prc-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid #f0a9a9;
+  border-radius: 10px;
+  background: #fdecec;
+  color: #a01b1b;
+  font-size: 14px;
+}
+
+.prc-error-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin-top: 2px;
+}
+
+/* Rodape */
+.prc-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid #d6d2c6;
+}
+
+/* Uma coluna e rolagem dentro da folha em telas estreitas. */
+@media (max-width: 800px) {
+  .prc-popup {
+    padding: 12px;
+  }
+
+  .prc-clipboard {
+    max-height: calc(100dvh - 24px);
+    padding: 34px 12px 12px;
+  }
+
+  .prc-sheet {
+    padding: 22px 20px 16px;
+  }
+
+  .prc-grid {
+    grid-template-columns: 1fr;
+    gap: 24px;
+    flex: none;
+  }
+
+  .prc-textarea {
+    flex: none;
+    min-height: 140px;
+  }
+
+  .prc-period {
+    grid-template-columns: 1fr;
+  }
+
+  .prc-head-title {
+    font-size: 20px;
   }
 }

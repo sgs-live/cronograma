@@ -11,6 +11,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { BrandMark } from '@/components/brand/BrandMark'
+import { HeaderSlotsProvider, useHeaderSlots } from '@/components/layout/header-slots'
 import { useAuth } from '@/features/auth/auth-context'
 
 function getDisplayName(user: { email?: string | null; user_metadata?: Record<string, unknown> } | null): string {
@@ -32,7 +33,16 @@ function getInitials(name: string): string {
 }
 
 export function AppShell() {
+  return (
+    <HeaderSlotsProvider>
+      <AppShellFrame />
+    </HeaderSlotsProvider>
+  )
+}
+
+function AppShellFrame() {
   const { user, profile, signOut } = useAuth()
+  const { slots } = useHeaderSlots()
   const navigate = useNavigate()
   const location = useLocation()
   const displayName = profile?.display_name?.trim() || getDisplayName(user)
@@ -60,10 +70,20 @@ export function AppShell() {
               : 'mx-auto flex h-14 w-full max-w-[1440px] items-center justify-between gap-4 px-4 sm:px-6'
           }
         >
+          {slots.beforeBrand}
+
           <Link to="/" className="flex items-center gap-2.5 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
             <BrandMark className="size-8" />
             <span className="font-heading text-sm font-semibold tracking-tight">Cronograma</span>
           </Link>
+
+          {slots.afterTitle ? (
+            <div className="flex min-w-0 items-center border-l border-border/60 pl-3">{slots.afterTitle}</div>
+          ) : null}
+
+          <div className="flex-1" />
+
+          {slots.beforeUser ? <div className="flex min-w-0 items-center">{slots.beforeUser}</div> : null}
 
           <DropdownMenu>
             <DropdownMenuTrigger className="inline-flex items-center gap-2 rounded-lg px-1.5 py-1 text-sm outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50">

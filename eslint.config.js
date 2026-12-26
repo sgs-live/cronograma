@@ -26,4 +26,12 @@ export default defineConfig([
       'react-refresh/only-export-components': 'off',
     },
   },
+  {
+    // O provedor dos slots do cabecalho e o hook que preenche o cabecalho
+    // ficam no mesmo arquivo (o hook nao e um componente).
+    files: ['src/components/layout/header-slots.tsx'],
+    rules: {
+      'react-refresh/only-export-components': 'off',
+    },
+  },
 ])

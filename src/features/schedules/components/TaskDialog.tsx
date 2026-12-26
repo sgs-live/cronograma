@@ -1,18 +1,6 @@
-import { useMemo, useState, type FormEvent } from 'react'
-import { CircleAlert, Milestone } from 'lucide-react'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
+import { useMemo, useRef, useState, type FormEvent } from 'react'
+import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
+import { CircleAlert } from 'lucide-react'
 import { listParentCandidates } from '@/domain/tasks'
 import { TASK_PALETTE, isValidTaskColor } from '@/domain/colors'
 import type { TaskRow } from '@/types/domain'
@@ -48,6 +36,34 @@ interface TaskDialogProps {
   onClose: () => void
 }
 
+/** Nomes das cores da paleta, na mesma ordem, para o rótulo acessível. */
+const COLOR_NAMES = [
+  'azul',
+  'verde',
+  'laranja',
+  'vermelho',
+  'roxo',
+  'ciano',
+  'rosa',
+  'grafite',
+  'amarelo',
+  'oliva',
+  'pêssego',
+  'turquesa',
+  'coral',
+  'cinza',
+] as const
+
+/** Caminho dos SVGs do kit da prancheta, dentro de public/assets. */
+const KIT = import.meta.env.BASE_URL + 'assets/prancheta/'
+
+/**
+ * Editor de atividade em formato de prancheta.
+ *
+ * O formulário inteiro é a folha de papel: cabeçalho com lápis, corpo em
+ * duas colunas e rodapé com as ações. A lógica (validações, salvamento e
+ * dados) continua a mesma; o que muda aqui é apenas o desenho.
+ */
 export function TaskDialog({
   mode,
   initial,
@@ -65,11 +81,18 @@ export function TaskDialog({
   const [startDate, setStartDate] = useState(initial.start_date)
   const [endDate, setEndDate] = useState(initial.end_date)
   const [progress, setProgress] = useState(String(initial.progress))
-  const [isMilestone, setIsMilestone] = useState(initial.is_milestone)
   const [parentId, setParentId] = useState<string | null>(initial.parent_id ?? null)
   const [color, setColor] = useState<string>(initial.color)
   const [responsibleName, setResponsibleName] = useState(initial.responsible_name ?? '')
   const [error, setError] = useState<string | null>(null)
+  // Ao abrir, o foco vai para o nome da atividade.
+  const nameRef = useRef<HTMLInputElement | null>(null)
+
+  /**
+   * Marco não é mais editável no formulário: o valor já gravado é preservado
+   * e as atividades novas nascem sem marco.
+   */
+  const isMilestone = mode === 'create' ? false : initial.is_milestone
 
   // Candidatos a pai: exclui a própria atividade e sua descendência.
   const parentOptions = useMemo(
@@ -79,10 +102,16 @@ export function TaskDialog({
 
   const isSummary = mode === 'edit' && taskHasChildren
   const datesDisabled = readOnly || isSummary
-  const milestoneDisabled = readOnly || isSummary
 
   const title =
     mode === 'create' ? (parentName ? 'Nova subtarefa' : 'Nova atividade') : mode === 'edit' ? 'Editar atividade' : 'Detalhes da atividade'
+
+  /** Valor do controle deslizante: o campo numérico manda, limitado a 0..100. */
+  const progressValue = useMemo(() => {
+    const parsed = Number(progress)
+    if (!Number.isFinite(parsed)) return 0
+    return Math.min(100, Math.max(0, Math.round(parsed)))
+  }, [progress])
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -143,206 +172,240 @@ export function TaskDialog({
   }
 
   return (
-    <Dialog
+    <DialogPrimitive.Root
       open
       onOpenChange={(open) => {
         if (!open) onClose()
       }}
     >
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>
-            {mode === 'view'
-              ? 'Informações da atividade selecionada.'
-              : parentName
-                ? 'Subtarefa de: ' + parentName
-                : 'Defina os dados da atividade e salve.'}
-          </DialogDescription>
-        </DialogHeader>
-
-        <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-          {error ? (
-            <Alert variant="destructive">
-              <CircleAlert aria-hidden="true" />
-              <AlertTitle>Verifique os dados</AlertTitle>
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          ) : null}
-
-          <div className="space-y-1.5">
-            <Label htmlFor="task-name">Nome</Label>
-            <Input
-              id="task-name"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              placeholder="Ex.: Levantamento de requisitos"
-              disabled={readOnly}
-              maxLength={300}
-              autoComplete="off"
-              required
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label>Cor da atividade</Label>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {TASK_PALETTE.map((swatch) => (
-                <button
-                  key={swatch}
-                  type="button"
-                  onClick={() => setColor(swatch)}
-                  disabled={readOnly}
-                  aria-label={'Cor ' + swatch}
-                  aria-pressed={color === swatch}
-                  className={
-                    'size-7 rounded-md ring-offset-2 ring-offset-background transition-all disabled:opacity-50 ' +
-                    (color === swatch ? 'ring-2 ring-ring' : 'ring-1 ring-foreground/10')
-                  }
-                  style={{ backgroundColor: swatch }}
-                />
-              ))}
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Backdrop className="prc-backdrop" />
+        <DialogPrimitive.Popup className="prc-popup" initialFocus={readOnly ? undefined : nameRef}>
+          <div className="prc-clipboard">
+            <div className="prc-clip" aria-hidden="true">
+              <img src={KIT + 'prendedor.svg'} alt="" />
             </div>
-            <p className="text-xs text-muted-foreground">
-              A cor pertence à tarefa; as subtarefas usam o tom claro dela.
-            </p>
-          </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="task-responsible">Responsável</Label>
-            <Input
-              id="task-responsible"
-              value={responsibleName}
-              onChange={(event) => setResponsibleName(event.target.value)}
-              placeholder="Ex.: Ana Souza"
-              disabled={readOnly}
-              maxLength={200}
-              autoComplete="off"
-            />
-            <p className="text-xs text-muted-foreground">
-              O responsável aparece sobre a barra da tarefa, no quadro.
-            </p>
-          </div>
+            <form className="prc-sheet" onSubmit={handleSubmit} noValidate>
+              <header className="prc-head">
+                <span className="prc-head-icon" aria-hidden="true">
+                  <img src={KIT + 'lapis.svg'} alt="" width={24} height={24} />
+                </span>
+                <DialogPrimitive.Title className="prc-head-title">{title}</DialogPrimitive.Title>
+                <DialogPrimitive.Close type="button" className="prc-close" aria-label="Fechar">
+                  <img src={KIT + 'fechar.svg'} alt="" width={20} height={20} />
+                </DialogPrimitive.Close>
+              </header>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="task-parent">Atividade pai</Label>
-            <select
-              id="task-parent"
-              className="h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50 md:text-sm dark:bg-input/30"
-              value={parentId ?? ''}
-              disabled={readOnly}
-              onChange={(event) => setParentId(event.target.value === '' ? null : event.target.value)}
-            >
-              <option value="">Nenhuma (tarefas)</option>
-              {parentOptions.map((option) => (
-                <option key={option.id} value={option.id} disabled={option.isMilestone}>
-                  {'— '.repeat(option.depth)}
-                  {option.name}
-                  {option.isMilestone ? ' (marco)' : ''}
-                </option>
-              ))}
-            </select>
-            <p className="text-xs text-muted-foreground">
-              Atividades agrupadas formam um resumo: viram uma linha com barra própria no quadro, e as subtarefas ficam
-              logo abaixo.
-            </p>
-            {mode === 'edit' && onReorder ? (
-              <div className="flex items-center gap-2 pt-1">
-                <Button type="button" variant="outline" size="sm" onClick={() => onReorder('up')}>
-                  Subir
-                </Button>
-                <Button type="button" variant="outline" size="sm" onClick={() => onReorder('down')}>
-                  Descer
-                </Button>
-                <span className="text-xs text-muted-foreground">Ordena a atividade entre as irmãs.</span>
+              {error ? (
+                <div className="prc-error" role="alert">
+                  <CircleAlert className="prc-error-icon" aria-hidden="true" />
+                  <span>
+                    <strong>Verifique os dados.</strong> {error}
+                  </span>
+                </div>
+              ) : null}
+
+              <div className="prc-grid">
+                {/* Coluna esquerda: identidade e texto da atividade */}
+                <div className="prc-col">
+                  <div className="prc-field">
+                    <label className="prc-label" htmlFor="task-name">
+                      Nome
+                    </label>
+                    <input
+                      id="task-name"
+                      ref={nameRef}
+                      className="prc-input prc-input-name"
+                      value={name}
+                      onChange={(event) => setName(event.target.value)}
+                      placeholder="Ex.: Levantamento de requisitos"
+                      disabled={readOnly}
+                      maxLength={300}
+                      autoComplete="off"
+                      required
+                    />
+                  </div>
+
+                  <div className="prc-field">
+                    <label className="prc-label" htmlFor="task-responsible">
+                      Responsável
+                    </label>
+                    <input
+                      id="task-responsible"
+                      className="prc-input"
+                      value={responsibleName}
+                      onChange={(event) => setResponsibleName(event.target.value)}
+                      placeholder="Ex.: Ana Souza"
+                      disabled={readOnly}
+                      maxLength={200}
+                      autoComplete="off"
+                    />
+                  </div>
+
+                  <div className="prc-field">
+                    <label className="prc-label" htmlFor="task-parent">
+                      Atividade pai
+                    </label>
+                    <select
+                      id="task-parent"
+                      className="prc-select"
+                      value={parentId ?? ''}
+                      disabled={readOnly}
+                      onChange={(event) => setParentId(event.target.value === '' ? null : event.target.value)}
+                    >
+                      <option value="">Nenhuma (tarefas)</option>
+                      {parentOptions.map((option) => (
+                        <option key={option.id} value={option.id} disabled={option.isMilestone}>
+                          {'— '.repeat(option.depth)}
+                          {option.name}
+                          {option.isMilestone ? ' (marco)' : ''}
+                        </option>
+                      ))}
+                    </select>
+                    <span className="prc-help">
+                      Atividades agrupadas viram um resumo, com as subtarefas logo abaixo.
+                    </span>
+                  </div>
+
+                  {mode === 'edit' && onReorder ? (
+                    <div className="prc-row">
+                      <button type="button" className="prc-btn" onClick={() => onReorder('up')}>
+                        <img src={KIT + 'subir.svg'} alt="" width={16} height={16} aria-hidden="true" />
+                        Subir
+                      </button>
+                      <button type="button" className="prc-btn" onClick={() => onReorder('down')}>
+                        <img src={KIT + 'descer.svg'} alt="" width={16} height={16} aria-hidden="true" />
+                        Descer
+                      </button>
+                      <span className="prc-help">Ordem entre as irmãs</span>
+                    </div>
+                  ) : null}
+
+                  <div className="prc-field prc-field-grow">
+                    <label className="prc-label" htmlFor="task-description">
+                      Descrição
+                    </label>
+                    <textarea
+                      id="task-description"
+                      className="prc-textarea"
+                      value={description}
+                      onChange={(event) => setDescription(event.target.value)}
+                      placeholder="Detalhes, entregáveis, observações..."
+                      disabled={readOnly}
+                    />
+                  </div>
+                </div>
+
+                {/* Coluna direita: período, progresso e cor */}
+                <div className="prc-col prc-col-right">
+                  <div className="prc-field">
+                    <span className="prc-label">Período</span>
+                    <div className="prc-period">
+                      <div className="prc-field">
+                        <label className="prc-label prc-label-regular" htmlFor="task-start">
+                          Início
+                        </label>
+                        <input
+                          id="task-start"
+                          className="prc-input"
+                          type="date"
+                          value={startDate}
+                          onChange={(event) => {
+                            const value = event.target.value
+                            setStartDate(value)
+                            if (isMilestone) setEndDate(value)
+                          }}
+                          disabled={datesDisabled}
+                        />
+                      </div>
+                      <div className="prc-field">
+                        <label className="prc-label prc-label-regular" htmlFor="task-end">
+                          Término
+                        </label>
+                        <input
+                          id="task-end"
+                          className="prc-input"
+                          type="date"
+                          value={isMilestone && startDate ? startDate : endDate}
+                          onChange={(event) => setEndDate(event.target.value)}
+                          disabled={datesDisabled || isMilestone}
+                          min={startDate || undefined}
+                        />
+                      </div>
+                    </div>
+                    {isSummary ? (
+                      <span className="prc-help">Preservado e expandido para abranger as subtarefas.</span>
+                    ) : null}
+                  </div>
+
+                  <div className="prc-field">
+                    <label className="prc-label" htmlFor="task-progress">
+                      Progresso (%)
+                    </label>
+                    <div className="prc-progress">
+                      <input
+                        className="prc-range"
+                        type="range"
+                        aria-label="Progresso"
+                        min={0}
+                        max={100}
+                        step={1}
+                        value={isMilestone ? 0 : progressValue}
+                        disabled={readOnly || isMilestone}
+                        onChange={(event) => setProgress(String(Number(event.target.value)))}
+                      />
+                      <input
+                        id="task-progress"
+                        className="prc-input prc-progress-number"
+                        type="number"
+                        min={0}
+                        max={100}
+                        step={1}
+                        value={isMilestone ? '0' : progress}
+                        disabled={readOnly || isMilestone}
+                        onChange={(event) => setProgress(event.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="prc-field">
+                    <span className="prc-label">Cor da atividade</span>
+                    <div className="prc-swatches">
+                      {TASK_PALETTE.map((swatch, index) => (
+                        <button
+                          key={swatch}
+                          type="button"
+                          className="prc-swatch"
+                          style={{ backgroundColor: swatch }}
+                          onClick={() => setColor(swatch)}
+                          disabled={readOnly}
+                          aria-label={'Cor ' + (COLOR_NAMES[index] ?? swatch)}
+                          aria-pressed={color === swatch}
+                        />
+                      ))}
+                    </div>
+                    <span className="prc-help">
+                      A cor pertence à tarefa; as subtarefas usam o tom claro dela.
+                    </span>
+                  </div>
+                </div>
               </div>
-            ) : null}
+
+              <footer className="prc-foot">
+                <button type="button" className="prc-btn" onClick={onClose}>
+                  {readOnly ? 'Fechar' : 'Cancelar'}
+                </button>
+                {readOnly ? null : (
+                  <button type="submit" className="prc-btn prc-btn-primary">
+                    {mode === 'create' ? 'Criar atividade' : 'Salvar alterações'}
+                  </button>
+                )}
+              </footer>
+            </form>
           </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="task-description">Descrição</Label>
-            <Textarea
-              id="task-description"
-              value={description}
-              onChange={(event) => setDescription(event.target.value)}
-              placeholder="Detalhes, entregáveis, observações..."
-              rows={3}
-              disabled={readOnly}
-            />
-          </div>
-
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              className="size-4 accent-primary"
-              checked={isMilestone}
-              onChange={(event) => setIsMilestone(event.target.checked)}
-              disabled={milestoneDisabled}
-            />
-            <Milestone className="size-4 text-muted-foreground" aria-hidden="true" />
-            <span>Marco (evento ou entrega pontual, sem duração)</span>
-          </label>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="task-start">{isMilestone ? 'Data do marco' : 'Início'}</Label>
-              <Input
-                id="task-start"
-                type="date"
-                value={startDate}
-                onChange={(event) => {
-                  const value = event.target.value
-                  setStartDate(value)
-                  if (isMilestone) setEndDate(value)
-                }}
-                disabled={datesDisabled}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="task-end">Término</Label>
-              <Input
-                id="task-end"
-                type="date"
-                value={isMilestone && startDate ? startDate : endDate}
-                onChange={(event) => setEndDate(event.target.value)}
-                disabled={datesDisabled || isMilestone}
-                min={startDate || undefined}
-              />
-            </div>
-          </div>
-
-          {isSummary ? (
-            <p className="text-xs text-muted-foreground">
-              O período desta atividade é preservado e expandido para abranger as subtarefas.
-            </p>
-          ) : null}
-
-          <div className="space-y-1.5">
-            <Label htmlFor="task-progress">Progresso (%)</Label>
-            <Input
-              id="task-progress"
-              type="number"
-              min={0}
-              max={100}
-              step={1}
-              value={isMilestone ? '0' : progress}
-              onChange={(event) => setProgress(event.target.value)}
-              disabled={readOnly || isMilestone}
-            />
-          </div>
-
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
-              {readOnly ? 'Fechar' : 'Cancelar'}
-            </Button>
-            {readOnly ? null : (
-              <Button type="submit">
-                {mode === 'create' ? 'Criar atividade' : 'Salvar alterações'}
-              </Button>
-            )}
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+        </DialogPrimitive.Popup>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   )
 }
