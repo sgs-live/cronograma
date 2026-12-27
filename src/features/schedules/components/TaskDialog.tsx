@@ -1,10 +1,18 @@
 import { useMemo, useRef, useState, type FormEvent } from 'react'
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { CircleAlert } from 'lucide-react'
-import { listParentCandidates } from '@/domain/tasks'
+import { listParentCandidates, type SiblingPosition } from '@/domain/tasks'
+import {
+  alignDatesToPredecessors,
+  detectDependencyDateConflicts,
+  groupDependencyCandidates,
+  listPredecessorCandidates,
+  type DependencyCandidate,
+} from '@/domain/dependencies'
 import { TASK_PALETTE, isValidTaskColor } from '@/domain/colors'
-import type { TaskRow } from '@/types/domain'
-import { isValidISODate } from '@/lib/dates'
+import type { DependencyRow, TaskRow } from '@/types/domain'
+import { formatDateBR, isValidISODate } from '@/lib/dates'
+import { DependencyField } from './DependencyField'
 
 export interface TaskDraft {
   name: string
@@ -19,6 +27,8 @@ export interface TaskDraft {
   color: string
   /** Responsável pela atividade (texto livre), exibido na linha da tarefa. */
   responsible_name: string | null
+  /** Ids das atividades predecessoras (o campo "Depende de"). */
+  predecessorIds: string[]
 }
 
 interface TaskDialogProps {
@@ -30,9 +40,15 @@ interface TaskDialogProps {
   tasks?: TaskRow[]
   /** Id da atividade sendo editada (usado para excluir a própria descendência da lista de pais). */
   taskId?: string | null
+  /** Dependências do cronograma (usadas no campo "Depende de"). */
+  dependencies?: DependencyRow[]
+  /** Número exibido de cada atividade (ordem atual do quadro). */
+  numbers?: Map<string, number>
   onSubmit?: (draft: TaskDraft) => void
   /** Reordena a atividade entre os irmãos (usado no modo de edição). */
   onReorder?: (mode: 'up' | 'down') => void
+  /** Posição atual da atividade entre as irmãs (usado no modo de edição). */
+  position?: SiblingPosition | null
   onClose: () => void
 }
 
@@ -71,6 +87,9 @@ export function TaskDialog({
   taskHasChildren = false,
   tasks = [],
   taskId = null,
+  dependencies = [],
+  numbers,
+  position = null,
   onSubmit,
   onReorder,
   onClose,
@@ -85,6 +104,8 @@ export function TaskDialog({
   const [color, setColor] = useState<string>(initial.color)
   const [responsibleName, setResponsibleName] = useState(initial.responsible_name ?? '')
   const [error, setError] = useState<string | null>(null)
+  // Predecessoras escolhidas no campo "Depende de".
+  const [selectedPredecessors, setSelectedPredecessors] = useState<string[]>(initial.predecessorIds)
   // Ao abrir, o foco vai para o nome da atividade.
   const nameRef = useRef<HTMLInputElement | null>(null)
 
@@ -102,6 +123,54 @@ export function TaskDialog({
 
   const isSummary = mode === 'edit' && taskHasChildren
   const datesDisabled = readOnly || isSummary
+
+  // Candidatas do campo "Depende de": excluem a própria atividade, seus
+  // ancestrais, suas subtarefas e o que criaria um ciclo.
+  const candidates = useMemo(() => {
+    if (mode !== 'edit' || !taskId) return []
+    return listPredecessorCandidates(tasks, dependencies, taskId, numbers ?? new Map())
+  }, [dependencies, mode, numbers, taskId, tasks])
+
+  const candidateGroups = useMemo(() => groupDependencyCandidates(candidates), [candidates])
+
+  const candidateMap = useMemo(() => {
+    const map = new Map(candidates.map((item) => [item.id, item]))
+    // Predecessoras já escolhidas que saíram da lista de candidatas
+    // (por exemplo, depois de uma mudança de grupo) continuam visíveis.
+    for (const id of selectedPredecessors) {
+      if (map.has(id)) continue
+      const task = tasks.find((item) => item.id === id)
+      if (!task) continue
+      map.set(id, {
+        id: task.id,
+        name: task.name,
+        number: numbers?.get(id) ?? null,
+        parentId: task.parent_id ?? null,
+        parentName: null,
+        isMilestone: task.is_milestone,
+        start: task.start_date,
+      })
+    }
+    return map
+  }, [candidates, numbers, selectedPredecessors, tasks])
+
+  // Conflito de datas: a atividade editada começa antes de uma predecessora.
+  const conflicts = useMemo(() => {
+    const chosen = selectedPredecessors
+      .map((id) => candidateMap.get(id))
+      .filter((item): item is DependencyCandidate => Boolean(item))
+    return detectDependencyDateConflicts(chosen, startDate)
+  }, [candidateMap, selectedPredecessors, startDate])
+
+  /**
+   * "Ajustar datas": o início vai para o começo mais tardio entre as
+   * predecessoras em conflito, mantendo a duração da atividade.
+   */
+  function handleAdjustDates() {
+    const aligned = alignDatesToPredecessors(startDate, endDate, conflicts)
+    setStartDate(aligned.start)
+    setEndDate(aligned.end)
+  }
 
   const title =
     mode === 'create' ? (parentName ? 'Nova subtarefa' : 'Nova atividade') : mode === 'edit' ? 'Editar atividade' : 'Detalhes da atividade'
@@ -168,6 +237,8 @@ export function TaskDialog({
       // O banco exige NULL ou um texto de 1 a 200 caracteres: vazio viola a
       // restrição e derruba o salvamento da atividade e das dependências.
       responsible_name: responsibleName.trim() || null,
+      // O campo "Depende de" só existe na edição da atividade.
+      predecessorIds: mode === 'edit' ? selectedPredecessors : [],
     })
   }
 
@@ -270,15 +341,43 @@ export function TaskDialog({
 
                   {mode === 'edit' && onReorder ? (
                     <div className="prc-row">
-                      <button type="button" className="prc-btn" onClick={() => onReorder('up')}>
+                      <button
+                        type="button"
+                        className="prc-btn"
+                        onClick={() => onReorder('up')}
+                        disabled={position ? position.current <= 1 : false}
+                        title={position && position.current <= 1 ? 'Já é a primeira do grupo' : 'Subir no grupo'}
+                      >
                         <img src={KIT + 'subir.svg'} alt="" width={16} height={16} aria-hidden="true" />
                         Subir
                       </button>
-                      <button type="button" className="prc-btn" onClick={() => onReorder('down')}>
+                      <button
+                        type="button"
+                        className="prc-btn"
+                        onClick={() => onReorder('down')}
+                        disabled={position ? position.current >= position.total : false}
+                        title={position && position.current >= position.total ? 'Já é a última do grupo' : 'Descer no grupo'}
+                      >
                         <img src={KIT + 'descer.svg'} alt="" width={16} height={16} aria-hidden="true" />
                         Descer
                       </button>
                       <span className="prc-help">Ordem entre as irmãs</span>
+                    </div>
+                  ) : null}
+
+                  {mode === 'edit' && position ? (
+                    <div className="prc-field">
+                      <span className="prc-label">Posição no grupo</span>
+                      <div className="prc-position">
+                        {/* A chave reinicia a animação a cada mudança de posição. */}
+                        <span key={position.current} className="prc-position-value">
+                          {position.current}
+                        </span>
+                        <span className="prc-position-total">de {position.total}</span>
+                      </div>
+                      <span className="prc-help">
+                        É a posição que define o número exibido no quadro.
+                      </span>
                     </div>
                   ) : null}
 
@@ -338,6 +437,37 @@ export function TaskDialog({
                       <span className="prc-help">Preservado e expandido para abranger as subtarefas.</span>
                     ) : null}
                   </div>
+
+                  {mode === 'edit' ? (
+                    <>
+                      <DependencyField
+                        groups={candidateGroups}
+                        candidates={candidateMap}
+                        selected={selectedPredecessors}
+                        onChange={setSelectedPredecessors}
+                        disabled={readOnly}
+                      />
+                      {conflicts.length > 0 ? (
+                        <div className="prc-warning" role="alert">
+                          <CircleAlert className="prc-warning-icon" aria-hidden="true" />
+                          <div className="prc-warning-body">
+                            <p className="prc-warning-title">Esta atividade começa antes da predecessora.</p>
+                            <ul className="prc-warning-list">
+                              {conflicts.map((conflict) => (
+                                <li key={conflict.predecessorId}>
+                                  {conflict.predecessorNumber !== null ? conflict.predecessorNumber + ' · ' : ''}
+                                  {conflict.predecessorName} começa em {formatDateBR(conflict.predecessorStart)}.
+                                </li>
+                              ))}
+                            </ul>
+                            <button type="button" className="prc-btn prc-btn-small" onClick={handleAdjustDates}>
+                              Ajustar datas
+                            </button>
+                          </div>
+                        </div>
+                      ) : null}
+                    </>
+                  ) : null}
 
                   <div className="prc-field">
                     <label className="prc-label" htmlFor="task-progress">

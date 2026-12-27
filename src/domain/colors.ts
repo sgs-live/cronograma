@@ -24,6 +24,20 @@ export const TASK_PALETTE = [
 export const NEUTRAL_TASK_COLOR = '#64748b'
 
 /**
+ * Cores da cadeia de dependências.
+ * - laranja: a atividade vem antes (predecessora da selecionada);
+ * - verde: a atividade vem depois (sucessora da selecionada);
+ * - branco: a atividade selecionada.
+ */
+export const DEPENDENCY_BEFORE_COLOR = '#f2a33c'
+export const DEPENDENCY_AFTER_COLOR = '#3ec98a'
+/** Cor dos vínculos que não fazem parte da cadeia em exibição. */
+export const DEPENDENCY_NEUTRAL_COLOR = '#4d7ea8'
+/** Cor do nó selecionado (o mesmo branco das linhas de destaque). */
+export const SELECTED_NODE_COLOR = '#f2f6fb'
+
+
+/**
  * Opacidade da parte pendente da barra.
  *
  * A barra é pintada em duas camadas: a parte concluída, sólida, e a parte

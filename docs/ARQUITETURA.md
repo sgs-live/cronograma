@@ -51,13 +51,13 @@ Decisões arquiteturais centrais:
 | `src/features/auth/` | `AuthProvider` (sessão + perfil + recuperação/redefinição), `RequireAuth`, `GuestOnly`, `AuthLayout` e páginas de login/recuperação/redefinição. |
 | `src/features/dashboard/` | Dashboard unificado de cronogramas e composições. |
 | `src/features/compositions/` | `CompositionPage` (visualização + painel de configuração), `CompositionCreateDialog`, `CompositionShareDialog`. |
-| `src/features/gantt/board/` | Quadro do editor: `TimelineBoard` (coluna de atividades + linha do tempo em SVG, com a linha da tarefa, as barras e os elos de dependência). |
-| `src/features/schedules/` | `SchedulePage` (editor), `useAutosave` (fila de alterações com debounce), `TaskDialog` (criar/editar/visualizar), `TaskDetailsModal` (detalhes e anotações da atividade), `ProjectFormDialog`, `ShareDialog`, `DeleteTasksDialog`. |
+| `src/features/gantt/board/` | Quadro do editor: `TimelineBoard` (coluna de atividades com número e coluna "Após" + linha do tempo em SVG, com a linha da tarefa, as barras e as linhas de dependência). |
+| `src/features/schedules/` | `SchedulePage` (editor), `useAutosave` (fila de alterações com debounce), `TaskDialog` (criar/editar/visualizar), `DependencyField` (campo "Depende de"), `TaskDetailsModal` (detalhes e anotações da atividade), `ProjectFormDialog`, `ShareDialog`, `DeleteTasksDialog`. |
 | `src/features/gantt/svar/` | SVAR restrito à composição: `CompositionGantt` + `compositionMapping.ts` + `mapping.ts` + `columns.ts`. |
 | `src/domain/tasks.ts` | Subárvore, próxima posição, descendência, ordenação pais-primeiro, `applyMoveTask`, `applyIndentTask`, `applyReparentTask` (mover para outro pai), `applyMovePeriod`/`applyResizePeriod` (mover e redimensionar no tempo), `listParentCandidates`, `planTaskDeletion` (excluir em cascata ou promover subtarefas). |
-| `src/domain/timeline.ts` | Regras puras da linha do tempo: linhas (tarefa e subtarefas), escala em meses com quatro semanas, conversões data↔posição, tom claro da cor e dependências visíveis. |
+| `src/domain/timeline.ts` | Regras puras da linha do tempo: linhas (tarefa e subtarefas), escala em meses com quatro semanas, conversões data↔posição, tom claro da cor, número exibido (só as atividades reais: os agrupamentos são pulados), linha que representa cada atividade (grupo recolhido) e traçado das linhas de dependência. |
 | `src/domain/colors.ts` | Paleta de cores das atividades, cor neutra, `withAlpha` e o CSS das barras da composição. |
-| `src/domain/dependencies.ts` | Duplicidade e detecção de ciclos em dependências. |
+| `src/domain/dependencies.ts` | Duplicidade e detecção de ciclos em dependências, cadeia (predecessoras e sucessoras diretas e indiretas), candidatas do campo "Depende de" e conflito de datas. |
 | `src/domain/responsible.ts` | Normalização do responsável (`NULL` quando vazio), compatível com a restrição do banco. |
 | `src/domain/taskStatus.ts` | Selo de status da execução derivado do progresso (não iniciada, em andamento, concluída). |
 | `src/services/annotations.ts` | Leitura e gravação das anotações das atividades (criar, editar, excluir). |

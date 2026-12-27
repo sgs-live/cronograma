@@ -8,6 +8,8 @@ import {
   FileText,
   Info,
   Link2,
+  FoldVertical,
+  Layers,
   ListPlus,
   LoaderCircle,
   Pencil,
@@ -15,6 +17,7 @@ import {
   RefreshCw,
   Share2,
   Trash2,
+  UnfoldVertical,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react'
@@ -37,10 +40,11 @@ import { GridControls } from '@/features/schedules/components/GridControls'
 import { useChartFullscreen } from '@/features/gantt/useChartFullscreen'
 import { cn } from '@/lib/utils'
 import { TASK_PALETTE } from '@/domain/colors'
-import { hasDependency, wouldCreateDependencyCycle } from '@/domain/dependencies'
 import {
+  buildActivityNumbers,
+  buildDependencyView,
   buildTimelineRows,
-  buildVisibleLinks,
+  buildVisibleRepresentatives,
 } from '@/domain/timeline'
 import {
   applyMovePeriod,
@@ -52,6 +56,7 @@ import {
   hasChildren as taskHasChildren,
   nextPosition,
   planTaskDeletion,
+  siblingPosition,
   type TaskDeletionMode,
 } from '@/domain/tasks'
 import { formatDateTimeBR, todayISO } from '@/lib/dates'
@@ -124,8 +129,10 @@ export function SchedulePage() {
    * edição.
    */
   const [collapseChoice, setCollapseChoice] = useState<{ projectId: string; ids: Set<string> } | null>(null)
-  // Pontos de dependência sobre as barras: ficam ocultos até serem solicitados.
-  const [showLinkHandles, setShowLinkHandles] = useState(false)
+  // Linhas de dependência do quadro: desligadas, só a cadeia da atividade
+  // selecionada ou todas as linhas em cor neutra.
+  const [showDependencies, setShowDependencies] = useState(false)
+  const [showAllDependencies, setShowAllDependencies] = useState(false)
   // Linhas de grade do canvas do grafico, separadas em tres grupos: as
   // horizontais (a linha de cada atividade), as verticais (os separadores
   // de mes) e as semanas (as divisorias dentro do mes). As semanas so
@@ -291,6 +298,18 @@ export function SchedulePage() {
     return new Set(parentTaskIds)
   }, [collapseChoice, projectId, parentTaskIds])
 
+  // Quantas atividades podem ser expandidas ou fechadas de uma vez: os botões
+  // da barra só ficam ativos quando há o que expandir ou fechar.
+  const collapsedCount = useMemo(() => {
+    let count = 0
+    for (const id of parentTaskIds) {
+      if (collapsedIds.has(id)) count += 1
+    }
+    return count
+  }, [collapsedIds, parentTaskIds])
+  const canExpandAll = collapsedCount > 0
+  const canCollapseAll = collapsedCount < parentTaskIds.size
+
   /** Fecha (ou abre) todas as subtarefas de uma vez. */
   const handleSetAllCollapsed = useCallback(
     (collapsed: boolean) => {
@@ -304,9 +323,6 @@ export function SchedulePage() {
     () => buildTimelineRows(tasks, collapsedIds),
     [tasks, collapsedIds],
   )
-  // Dependências cujas duas pontas aparecem nas linhas do quadro.
-  const boardLinks = useMemo(() => buildVisibleLinks(dependencies, boardRows), [dependencies, boardRows])
-
   const selectedTaskIds = useMemo(() => {
     const existing = new Set(tasks.map((task) => task.id))
     return selectedIds.filter((id) => existing.has(id))
@@ -314,6 +330,19 @@ export function SchedulePage() {
 
   const singleSelectedId = selectedTaskIds.length === 1 ? selectedTaskIds[0] : null
   const singleSelectedTask = singleSelectedId ? tasks.find((task) => task.id === singleSelectedId) ?? null : null
+  // Linha do quadro que representa cada atividade (grupo recolhido: barra resumo).
+  const representatives = useMemo(
+    () => buildVisibleRepresentatives(tasks, collapsedIds),
+    [collapsedIds, tasks],
+  )
+  // Visão das dependências: vínculos visíveis, papéis na cadeia e conflitos.
+  const dependencyView = useMemo(
+    () => buildDependencyView(dependencies, boardRows, representatives, effectiveRanges, singleSelectedId),
+    [boardRows, dependencies, effectiveRanges, representatives, singleSelectedId],
+  )
+  // Número das atividades reais: os agrupamentos (tarefas com subtarefas) são
+  // pulados, porque são apenas agrupamento.
+  const activityNumbers = useMemo(() => buildActivityNumbers(tasks), [tasks])
   // Atividade cujos detalhes estão abertos.
   const detailsTask = details?.task ?? null
 
@@ -330,6 +359,19 @@ export function SchedulePage() {
   // ----- Interações do quadro -----
   const handleSelectionChange = useCallback((ids: string[]) => {
     setSelectedIds(ids)
+  }, [])
+
+  // Esc limpa a seleção (fora dos diálogos, que tratam o Esc por conta).
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      // Um arraste em andamento já tratou o Esc (e cancelou o arraste).
+      if (event.defaultPrevented) return
+      if (document.querySelector('[role="dialog"]')) return
+      setSelectedIds([])
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
 
   const handleToggleCollapse = useCallback(
@@ -349,20 +391,6 @@ export function SchedulePage() {
     const task = tasksRef.current.find((item) => item.id === id)
     if (!task) return
     setDetails({ task })
-  }, [])
-
-  const validateNewLink = useCallback((source: string, target: string): string | null => {
-    if (source === target) {
-      return 'Não é possível criar uma dependência de uma atividade com ela mesma.'
-    }
-    const deps = depsRef.current
-    if (hasDependency(deps, source, target)) {
-      return 'Essa dependência já existe.'
-    }
-    if (wouldCreateDependencyCycle(deps, source, target)) {
-      return 'Dependência não permitida: criaria um ciclo entre as atividades.'
-    }
-    return null
   }, [])
 
   /** Move a atividade (e as subtarefas) no tempo. */
@@ -388,40 +416,6 @@ export function SchedulePage() {
       autosave.markTasksUpsert(changed)
     },
     [autosave, replaceTasks],
-  )
-
-  const handleLinkAdd = useCallback(
-    (source: string, target: string) => {
-      if (!projectId) return
-      const current = depsRef.current
-      const validation = validateNewLink(source, target)
-      if (validation) {
-        setActionError(validation)
-        return
-      }
-      const dep: DependencyRow = {
-        id: crypto.randomUUID(),
-        project_id: projectId,
-        predecessor_id: source,
-        successor_id: target,
-        type: 'FS',
-        lag: 0,
-        created_at: new Date().toISOString(),
-      }
-      replaceDependencies([...current, dep])
-      autosave.markDependencyUpsert(dep)
-    },
-    [autosave, projectId, replaceDependencies, validateNewLink],
-  )
-
-  const handleLinkDelete = useCallback(
-    (linkId: string) => {
-      const current = depsRef.current
-      if (!current.some((dep) => dep.id === linkId)) return
-      replaceDependencies(current.filter((dep) => dep.id !== linkId))
-      autosave.markDependencyDelete(linkId)
-    },
-    [autosave, replaceDependencies],
   )
 
   /**
@@ -545,6 +539,33 @@ export function SchedulePage() {
       for (const task of reparented) upserts.set(task.id, task)
       upserts.set(merged.id, merged)
       autosave.markTasksUpsert([...upserts.values()])
+
+      // Campo "Depende de": o vínculo é gravado pelo id da atividade, nunca
+      // pelo número exibido.
+      const depsNow = depsRef.current
+      const currentLinks = depsNow.filter((dep) => dep.successor_id === existing.id)
+      const wanted = new Set(draft.predecessorIds)
+      const added: DependencyRow[] = []
+      for (const predecessorId of draft.predecessorIds) {
+        if (currentLinks.some((dep) => dep.predecessor_id === predecessorId)) continue
+        added.push({
+          id: crypto.randomUUID(),
+          project_id: projectId,
+          predecessor_id: predecessorId,
+          successor_id: existing.id,
+          type: 'FS',
+          lag: 0,
+          created_at: new Date().toISOString(),
+        })
+      }
+      const removed = currentLinks.filter((dep) => !wanted.has(dep.predecessor_id))
+      if (added.length > 0 || removed.length > 0) {
+        const removedIds = new Set(removed.map((dep) => dep.id))
+        replaceDependencies([...depsNow.filter((dep) => !removedIds.has(dep.id)), ...added])
+        for (const dep of added) autosave.markDependencyUpsert(dep)
+        for (const dep of removed) autosave.markDependencyDelete(dep.id)
+      }
+
       setTaskDialog(null)
     }
   }
@@ -620,6 +641,7 @@ export function SchedulePage() {
             parent_id: taskDialog.parentId,
             color: TASK_PALETTE[0],
             responsible_name: '',
+            predecessorIds: [],
           }}
           onSubmit={handleTaskSubmit}
           onClose={() => setTaskDialog(null)}
@@ -637,6 +659,9 @@ export function SchedulePage() {
             mode={taskDialog.mode}
             taskHasChildren={hasKids}
             tasks={tasks}
+            dependencies={dependencies}
+            numbers={activityNumbers}
+            position={siblingPosition(tasks, task.id)}
             taskId={task.id}
             initial={{
               name: task.name,
@@ -648,6 +673,9 @@ export function SchedulePage() {
               parent_id: task.parent_id ?? null,
               color: task.color ?? TASK_PALETTE[0],
               responsible_name: task.responsible_name ?? '',
+              predecessorIds: dependencies
+                .filter((dep) => dep.successor_id === task.id)
+                .map((dep) => dep.predecessor_id),
             }}
             onSubmit={taskDialog.mode === 'edit' ? handleTaskSubmit : undefined}
             onReorder={taskDialog.mode === 'edit' ? (mode) => handleReorder(task.id, mode) : undefined}
@@ -714,6 +742,26 @@ export function SchedulePage() {
           <div className="flex flex-wrap items-center gap-1.5">
             {canEdit ? (
               <>
+                <Button
+                  size="icon-sm"
+                  variant="outline"
+                  aria-label="Expandir todas as subtarefas"
+                  title="Expandir todas as subtarefas"
+                  disabled={!canExpandAll}
+                  onClick={() => handleSetAllCollapsed(false)}
+                >
+                  <UnfoldVertical aria-hidden="true" />
+                </Button>
+                <Button
+                  size="icon-sm"
+                  variant="outline"
+                  aria-label="Fechar todas as subtarefas"
+                  title="Fechar todas as subtarefas"
+                  disabled={!canCollapseAll}
+                  onClick={() => handleSetAllCollapsed(true)}
+                >
+                  <FoldVertical aria-hidden="true" />
+                </Button>
                 <Button size="sm" onClick={() => openCreateTask(null)}>
                   <Plus aria-hidden="true" />
                   Nova atividade
@@ -758,20 +806,6 @@ export function SchedulePage() {
                   <Trash2 aria-hidden="true" />
                   Excluir
                 </Button>
-                <Button
-                  size="sm"
-                  variant={showLinkHandles ? 'secondary' : 'outline'}
-                  aria-pressed={showLinkHandles}
-                  title={
-                    showLinkHandles
-                      ? 'Ocultar os pontos de dependência das atividades'
-                      : 'Mostrar os pontos de dependência das atividades'
-                  }
-                  onClick={() => setShowLinkHandles((prev) => !prev)}
-                >
-                  <Link2 aria-hidden="true" />
-                  Dependências
-                </Button>
               </>
             ) : (
               <Button
@@ -784,6 +818,35 @@ export function SchedulePage() {
                 Detalhes
               </Button>
             )}
+            {/* Linhas de dependência: disponíveis também para quem só lê. */}
+            <Button
+              size="sm"
+              variant={showDependencies ? 'secondary' : 'outline'}
+              aria-pressed={showDependencies}
+              title={
+                showDependencies ? 'Ocultar as linhas de dependência' : 'Mostrar as linhas de dependência'
+              }
+              onClick={() => setShowDependencies((prev) => !prev)}
+            >
+              <Link2 aria-hidden="true" />
+              Dependências
+            </Button>
+            {showDependencies ? (
+              <Button
+                size="sm"
+                variant={showAllDependencies ? 'secondary' : 'outline'}
+                aria-pressed={showAllDependencies}
+                title={
+                  showAllDependencies
+                    ? 'Mostrar apenas a cadeia da atividade selecionada'
+                    : 'Mostrar todas as linhas de dependência'
+                }
+                onClick={() => setShowAllDependencies((prev) => !prev)}
+              >
+                <Layers aria-hidden="true" />
+                Mostrar todas
+              </Button>
+            ) : null}
           </div>
 
           <div className="flex items-center gap-1.5">
@@ -826,23 +889,22 @@ export function SchedulePage() {
         <div className="relative min-h-0 w-full flex-1">
           <TimelineBoard
             rows={boardRows}
-            links={boardLinks}
+            dependencyView={dependencyView}
+            activityNumbers={activityNumbers}
             selectedIds={selectedTaskIds}
             collapsedIds={collapsedIds}
             readonly={!canEdit}
-            showLinkHandles={showLinkHandles}
+            showDependencies={showDependencies}
+            showAllDependencies={showAllDependencies}
             showRowLines={showRowLines}
             showColumnLines={showColumnLines}
             showWeekLines={showWeekLines}
             showTodayLine={showTodayLine}
             onSelect={(id) => handleSelectionChange([id])}
             onClearSelection={() => handleSelectionChange([])}
-            onSetAllCollapsed={handleSetAllCollapsed}
             onToggleCollapse={handleToggleCollapse}
             onMove={handleMove}
             onResize={handleResize}
-            onCreateLink={handleLinkAdd}
-            onDeleteLink={handleLinkDelete}
             onOpenDetails={openDetails}
           />
           {tasks.length === 0 ? (
@@ -856,6 +918,27 @@ export function SchedulePage() {
           ) : null}
         </div>
 
+        {/* Legenda das dependências (sem cartão informativo). */}
+        {showDependencies ? (
+          <div className="cg-legend" aria-label="Legenda das dependências">
+            <span className="cg-legend-item">
+              <span className="cg-legend-dot cg-legend-dot-before" />
+              Vem antes
+            </span>
+            <span className="cg-legend-item">
+              <span className="cg-legend-dot cg-legend-dot-after" />
+              Vem depois
+            </span>
+            <span className="cg-legend-item">
+              <span className="cg-legend-line" />
+              Começa junto ou depois
+            </span>
+            <span className="cg-legend-item">
+              <span className="cg-legend-line cg-legend-line-dashed" />
+              Começa antes do anterior
+            </span>
+          </div>
+        ) : null}
         </Card>
       </div>
 
@@ -949,6 +1032,7 @@ export function SchedulePage() {
           open
           taskIds={deleteConfirm}
           tasks={tasks}
+          dependencies={dependencies}
           mode={deleteMode}
           onModeChange={setDeleteMode}
           onConfirm={confirmDeleteTasks}

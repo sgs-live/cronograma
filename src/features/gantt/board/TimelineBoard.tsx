@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight, FoldVertical, UnfoldVertical } from 'lucide-react'
+import { ChevronDown, ChevronRight } from 'lucide-react'
 import {
   Tooltip,
   TooltipPopup,
@@ -11,37 +11,46 @@ import {
 import { PENDING_BAR_OPACITY, withAlpha } from '@/domain/colors'
 import { formatDayMonthBR, todayISO } from '@/lib/dates'
 import {
+  type DependencyLinkView,
+  type DependencyPath,
+  type DependencyRouteRequest,
+  type DependencyView,
   type TimelineRow,
   type TimelineScale,
   TIMELINE_RIGHT_PADDING,
   buildTimelineScale,
+  routeDependencyPaths,
   dayIndex,
   dateFromDayIndex,
-  findLinkTarget,
   fitTimelineRows,
   softTintColor,
   xOfDate,
   xOfEnd,
 } from '@/domain/timeline'
+import type { ChainRole } from '@/domain/dependencies'
+import {
+  DEPENDENCY_AFTER_COLOR,
+  DEPENDENCY_BEFORE_COLOR,
+  DEPENDENCY_NEUTRAL_COLOR,
+  SELECTED_NODE_COLOR,
+} from '@/domain/colors'
 
 export interface TimelineBoardProps {
   rows: TimelineRow[]
   selectedIds: string[]
   collapsedIds: ReadonlySet<string>
   readonly: boolean
-  /** Dependências a desenhar (id da predecessora e da sucessora). */
-  links: { id: string; source: string; target: string }[]
-  /**
-   * Exibe os pontos de dependência sobre as barras: o círculo branco que
-   * origina o elo (arrastado até outra barra) e o ponto que o desfaz. Fora
-   * desse modo o quadro mostra apenas as barras e os elos já existentes.
-   */
-  showLinkHandles: boolean
+  /** Visão das dependências: vínculos, papéis na cadeia e conflitos. */
+  dependencyView: DependencyView
+  /** Número de cada atividade real (os agrupamentos não têm número). */
+  activityNumbers: Map<string, number>
+  /** Exibe as linhas de dependência no quadro. */
+  showDependencies: boolean
+  /** Exibe todas as linhas de dependência, e não só a cadeia selecionada. */
+  showAllDependencies: boolean
   onSelect: (id: string) => void
   /** Desmarca a atividade selecionada (clique no vazio do quadro). */
   onClearSelection: () => void
-  /** Fecha (ou abre) todas as subtarefas de uma vez. */
-  onSetAllCollapsed: (collapsed: boolean) => void
   /**
    * Linhas horizontais: a linha que atravessa a faixa de cada atividade.
    * Desligadas, sobram apenas a linha branca da atividade selecionada.
@@ -58,9 +67,6 @@ export interface TimelineBoardProps {
   onMove: (id: string, start: string, end: string) => void
   /** Redimensiona o período da atividade. */
   onResize: (id: string, start: string, end: string) => void
-  /** Cria uma dependência entre duas atividades. */
-  onCreateLink: (sourceId: string, targetId: string) => void
-  onDeleteLink: (id: string) => void
   /** Abre a folha de caderno da atividade (dois cliques no chip ou no nome). */
   onOpenDetails: (id: string) => void
 }
@@ -79,7 +85,7 @@ const MIN_HIT_WIDTH = 18
 
 /* Linhas-guia de data mostradas durante o arraste da barra. */
 /** Largura da coluna de atividades (espelha o grid do quadro). */
-const SIDE_COLUMN_WIDTH = 288
+const SIDE_COLUMN_WIDTH = 360
 /** Tempo de segurada antes de as linhas-guia aparecerem. */
 const HOLD_DELAY_MS = 200
 /** Deslocamento que já caracteriza um arraste. */
@@ -107,7 +113,7 @@ const GUIDE_LABEL_TOP = MONTH_HEADER_HEIGHT + (WEEK_HEADER_HEIGHT - GUIDE_LABEL_
 /** Topo da linha tracejada: logo abaixo da etiqueta. */
 const GUIDE_LINE_TOP = GUIDE_LABEL_TOP + GUIDE_LABEL_HEIGHT
 
-type DragMode = 'move' | 'resize-start' | 'resize-end' | 'link'
+type DragMode = 'move' | 'resize-start' | 'resize-end'
 
 interface DragState {
   mode: DragMode
@@ -137,7 +143,18 @@ interface RowBox {
  * tarefa atravessando a faixa e as subtarefas abaixo, mais claras).
  */
 export function TimelineBoard(props: TimelineBoardProps) {
-  const { rows, selectedIds, collapsedIds, readonly, links, onOpenDetails, onMove } = props
+  const {
+    rows,
+    selectedIds,
+    collapsedIds,
+    readonly,
+    dependencyView,
+    activityNumbers,
+    showDependencies,
+    showAllDependencies,
+    onOpenDetails,
+    onMove,
+  } = props
   const [drag, setDrag] = useState<DragState | null>(null)
   const dragRef = useRef<DragState | null>(null)
   const canvasRef = useRef<SVGSVGElement | null>(null)
@@ -161,18 +178,6 @@ export function TimelineBoard(props: TimelineBoardProps) {
 
   const selected = useMemo(() => new Set(selectedIds), [selectedIds])
 
-  // Tarefas que têm subtarefas e quantas delas estão fechadas: os botões
-  // do cabeçalho só ficam ativos quando há o que expandir ou fechar.
-  const collapsibleIds = useMemo(
-    () => rows.filter((row) => row.kind === 'task' && row.hasChildren).map((row) => row.id),
-    [rows],
-  )
-  const collapsedCount = useMemo(
-    () => collapsibleIds.filter((id) => collapsedIds.has(id)).length,
-    [collapsibleIds, collapsedIds],
-  )
-  const canExpandAll = collapsedCount > 0
-  const canCollapseAll = collapsedCount < collapsibleIds.length
   // Ultimo clique em uma atividade: distingue o segundo clique do duplo.
   const lastClickRef = useRef<{ id: string; at: number } | null>(null)
 
@@ -293,6 +298,83 @@ export function TimelineBoard(props: TimelineBoardProps) {
 
   const boxById = useMemo(() => new Map(boxes.map((box) => [box.id, box])), [boxes])
 
+  // Respiro à direita: o desenho do gráfico termina antes da borda, para que a
+  // barra e o ponto de dependência não fiquem cortados.
+  const contentWidth = scale.width + TIMELINE_RIGHT_PADDING
+
+  // Coluna "Após": as predecessoras de cada linha, com o papel do vínculo.
+  // Só entram as predecessoras que são atividades reais (com número): os
+  // agrupamentos não recebem número.
+  const afterByRow = useMemo(() => {
+    const map = new Map<string, { number: number; role: ChainRole }[]>()
+    for (const link of dependencyView.links) {
+      const source = activityNumbers.get(link.predecessorId)
+      if (source === undefined) continue
+      const list = map.get(link.target) ?? []
+      list.push({ number: source, role: link.role })
+      map.set(link.target, list)
+    }
+    for (const list of map.values()) list.sort((a, b) => a.number - b.number)
+    return map
+  }, [activityNumbers, dependencyView.links])
+
+  // Linhas exibidas: todas com "Mostrar todas" ligado, senão só a cadeia.
+  const visibleLinks = useMemo(() => {
+    if (!showDependencies) return []
+    if (showAllDependencies) return dependencyView.links
+    return dependencyView.links.filter((link) => link.role !== 'neutral')
+  }, [dependencyView.links, showAllDependencies, showDependencies])
+
+  // Traçado de todas as linhas de dependência em conjunto. O roteador global
+  // enxerga todos os chips e os elos já traçados: as portas são distribuídas,
+  // cada elo ocupa um trilho livre e só há ponte quando o cruzamento é
+  // inevitável — nunca por dentro de um chip.
+  const drawnLinks = useMemo(() => {
+    const requests: DependencyRouteRequest[] = []
+    for (const link of visibleLinks) {
+      const from = boxById.get(link.source)
+      const to = boxById.get(link.target)
+      if (!from || !to) continue
+      requests.push({
+        id: link.id,
+        source: {
+          rowId: from.id,
+          x: from.x,
+          y: from.y,
+          width: Math.max(from.width, 3),
+          height: from.height,
+          barHeight: barHeightOf(from),
+        },
+        target: {
+          rowId: to.id,
+          x: to.x,
+          y: to.y,
+          width: Math.max(to.width, 3),
+          height: to.height,
+          barHeight: barHeightOf(to),
+        },
+      })
+    }
+    const obstacles = boxes.map((box) => ({
+      rowId: box.id,
+      x: box.x,
+      y: box.y,
+      width: Math.max(box.width, 3),
+      height: box.height,
+      barHeight: barHeightOf(box),
+    }))
+    const routes = routeDependencyPaths(requests, {
+      bounds: { left: 0, top: 0, right: contentWidth, bottom: totalHeight },
+      obstacles,
+    })
+    const list: { link: DependencyLinkView; path: DependencyPath }[] = []
+    for (const link of visibleLinks) {
+      const path = routes.get(link.id)
+      if (path) list.push({ link, path })
+    }
+    return list
+  }, [visibleLinks, boxes, boxById, contentWidth, totalHeight])
+
   /**
    * Linhas-guia de data: saem do inicio e do fim da barra arrastada ate o
    * cabecalho, cada uma com a data da extremidade. As datas vem do periodo
@@ -320,10 +402,6 @@ export function TimelineBoard(props: TimelineBoardProps) {
       tint: softTintColor(box.row.groupColor),
     }
   }, [boxById, drag, guidesVisible, scrollPos])
-
-  // Respiro à direita: o desenho do gráfico termina antes da borda, para que a
-  // barra e o ponto de dependência não fiquem cortados.
-  const contentWidth = scale.width + TIMELINE_RIGHT_PADDING
 
   const pointerPosition = useCallback((event: PointerEvent | React.PointerEvent): { x: number; y: number } => {
     const svg = canvasRef.current
@@ -418,7 +496,7 @@ export function TimelineBoard(props: TimelineBoardProps) {
   )
 
   const handlePointerUp = useCallback(
-    (event: PointerEvent) => {
+    () => {
       const state = dragRef.current
       // Segurar o chip (para mudar a data) nao deve abrir o modal ao soltar.
       const wasHeld = holdRef.current
@@ -448,16 +526,8 @@ export function TimelineBoard(props: TimelineBoardProps) {
         return
       }
 
-      if (state.mode !== 'link') return
-
-      // Vínculo: a atividade sob o cursor é a sucessora.
-      const position = pointerPosition(event)
-      const targetId = findLinkTarget(boxes, position.x, position.y)
-      if (targetId && targetId !== state.taskId) {
-        props.onCreateLink(state.taskId, targetId)
-      }
     },
-    [alignColumnToChart, boxes, clearHold, noteClick, pointerPosition, props],
+    [alignColumnToChart, clearHold, noteClick, props],
   )
 
   /**
@@ -493,11 +563,12 @@ export function TimelineBoard(props: TimelineBoardProps) {
     }
     window.addEventListener('pointerup', stop)
     window.addEventListener('pointercancel', cancelDrag)
-    window.addEventListener('keydown', onKeyDown)
+    // A captura faz o arraste tratar o Esc antes de a página limpar a seleção.
+    window.addEventListener('keydown', onKeyDown, true)
     return () => {
       window.removeEventListener('pointerup', stop)
       window.removeEventListener('pointercancel', cancelDrag)
-      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('keydown', onKeyDown, true)
     }
   }, [cancelDrag, clearHold, drag])
 
@@ -530,48 +601,7 @@ export function TimelineBoard(props: TimelineBoardProps) {
           >
             <div className="cg-board-side-head">
               <span className="cg-board-side-head-title">{SIDE_HEAD_LABEL}</span>
-              <div className="cg-board-side-head-actions">
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <button
-                        type="button"
-                        className="cg-board-head-btn"
-                        aria-label="Expandir todas as subtarefas"
-                        disabled={!canExpandAll}
-                        onClick={() => props.onSetAllCollapsed(false)}
-                      />
-                    }
-                  >
-                    <UnfoldVertical aria-hidden="true" />
-                  </TooltipTrigger>
-                  <TooltipPortal>
-                    <TooltipPositioner side="bottom" sideOffset={6}>
-                      <TooltipPopup>Expandir todas as subtarefas</TooltipPopup>
-                    </TooltipPositioner>
-                  </TooltipPortal>
-                </Tooltip>
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <button
-                        type="button"
-                        className="cg-board-head-btn"
-                        aria-label="Fechar todas as subtarefas"
-                        disabled={!canCollapseAll}
-                        onClick={() => props.onSetAllCollapsed(true)}
-                      />
-                    }
-                  >
-                    <FoldVertical aria-hidden="true" />
-                  </TooltipTrigger>
-                  <TooltipPortal>
-                    <TooltipPositioner side="bottom" sideOffset={6}>
-                      <TooltipPopup>Fechar todas as subtarefas</TooltipPopup>
-                    </TooltipPositioner>
-                  </TooltipPortal>
-                </Tooltip>
-              </div>
+              <span className="cg-board-side-head-after">Após</span>
             </div>
             <TooltipProvider delay={300}>
               <div
@@ -584,6 +614,12 @@ export function TimelineBoard(props: TimelineBoardProps) {
               >
                 {fittedRows.map((row) => {
                   const isSelected = selected.has(row.id)
+                  const role = dependencyView.roles.get(row.id) ?? 'neutral'
+                  const accent = roleColor(role, 'var(--cg-text-muted)')
+                  const dimmed = dependencyView.chainActive && role === 'neutral'
+                  // A linha de um agrupamento não mostra predecessoras: ela é
+                  // apenas o agrupamento das atividades reais.
+                  const after = row.hasChildren ? [] : (afterByRow.get(row.id) ?? [])
                   return (
                     <div
                       key={row.id}
@@ -592,7 +628,7 @@ export function TimelineBoard(props: TimelineBoardProps) {
                         (row.kind === 'task' ? 'cg-board-row-task' : 'cg-board-row-subtask') +
                         (isSelected ? ' cg-board-row-selected' : '')
                       }
-                      style={{ height: row.height }}
+                      style={{ height: row.height, opacity: dimmed ? 0.45 : 1 }}
                       onClick={() => {
                         // Um clique seleciona a linha; um segundo clique, fora
                         // do duplo clique, desmarca.
@@ -603,48 +639,65 @@ export function TimelineBoard(props: TimelineBoardProps) {
                         onOpenDetails(row.id)
                       }}
                     >
-                      {row.kind === 'task' && row.hasChildren ? (
-                        <button
-                          type="button"
-                          className="cg-board-chevron"
-                          aria-label={collapsedIds.has(row.id) ? 'Expandir subtarefas' : 'Recolher subtarefas'}
-                          onClick={(event) => {
-                            event.stopPropagation()
-                            props.onToggleCollapse(row.id)
-                          }}
-                        >
-                          {collapsedIds.has(row.id) ? (
-                            <ChevronRight aria-hidden="true" />
-                          ) : (
-                            <ChevronDown aria-hidden="true" />
-                          )}
-                        </button>
-                      ) : null}
-                      <span className="cg-board-row-name">
-                        <Tooltip>
-                          <TooltipTrigger
+                      <span className="cg-board-row-number" style={accent ? { color: accent } : undefined}>
+                        {row.number > 0 ? row.number : ''}
+                      </span>
+                      <span className="cg-board-row-name-cell">
+                        {row.kind === 'task' && row.hasChildren ? (
+                          <button
                             type="button"
-                            className="cg-board-row-name-btn"
+                            className="cg-board-chevron"
+                            aria-label={collapsedIds.has(row.id) ? 'Expandir subtarefas' : 'Recolher subtarefas'}
                             onClick={(event) => {
-                              // Um clique na linha apenas seleciona a atividade.
                               event.stopPropagation()
-                              selectFromList(row.id)
-                            }}
-                            onKeyDown={(event) => {
-                              // Pelo teclado, o nome abre a folha de caderno.
-                              if (event.key !== 'Enter') return
-                              event.preventDefault()
-                              onOpenDetails(row.id)
+                              props.onToggleCollapse(row.id)
                             }}
                           >
-                            {row.title}
-                          </TooltipTrigger>
-                          <TooltipPortal>
-                            <TooltipPositioner side="right" sideOffset={8}>
-                              <TooltipPopup>{row.title}</TooltipPopup>
-                            </TooltipPositioner>
-                          </TooltipPortal>
-                        </Tooltip>
+                            {collapsedIds.has(row.id) ? (
+                              <ChevronRight aria-hidden="true" />
+                            ) : (
+                              <ChevronDown aria-hidden="true" />
+                            )}
+                          </button>
+                        ) : null}
+                        <span className="cg-board-row-name">
+                          <Tooltip>
+                            <TooltipTrigger
+                              type="button"
+                              className="cg-board-row-name-btn"
+                              onClick={(event) => {
+                                // Um clique na linha apenas seleciona a atividade.
+                                event.stopPropagation()
+                                selectFromList(row.id)
+                              }}
+                              onKeyDown={(event) => {
+                                // Pelo teclado, o nome abre a folha de caderno.
+                                if (event.key !== 'Enter') return
+                                event.preventDefault()
+                                onOpenDetails(row.id)
+                              }}
+                            >
+                              {row.title}
+                            </TooltipTrigger>
+                            <TooltipPortal>
+                              <TooltipPositioner side="right" sideOffset={8}>
+                                <TooltipPopup>{row.title}</TooltipPopup>
+                              </TooltipPositioner>
+                            </TooltipPortal>
+                          </Tooltip>
+                        </span>
+                      </span>
+                      <span className="cg-board-row-after">
+                        {after.length === 0
+                          ? null
+                          : after.slice(0, 2).map((item, index) => (
+                              <span key={item.number + '-' + index} className={'cg-after-chip cg-after-chip-' + item.role}>
+                                {item.number}
+                              </span>
+                            ))}
+                        {after.length > 2 ? (
+                          <span className="cg-after-chip cg-after-chip-neutral">+{after.length - 2}</span>
+                        ) : null}
                       </span>
                     </div>
                   )
@@ -708,10 +761,47 @@ export function TimelineBoard(props: TimelineBoardProps) {
               onPointerMove={(event) => {
                 if (dragRef.current) handlePointerMove(event.nativeEvent)
               }}
-              onPointerUp={(event) => {
-                if (dragRef.current) handlePointerUp(event.nativeEvent)
+              onPointerUp={() => {
+                if (dragRef.current) handlePointerUp()
               }}
             >
+              {/* Setas que entram na sucessora (uma por cor da cadeia). */}
+              <defs>
+                <marker
+                  id="cg-arrow-before"
+                  viewBox="0 0 10 10"
+                  refX="9"
+                  refY="5"
+                  markerWidth="4"
+                  markerHeight="4"
+                  orient="auto"
+                >
+                  <path d="M 0 1 L 9 5 L 0 9 z" fill={DEPENDENCY_BEFORE_COLOR} />
+                </marker>
+                <marker
+                  id="cg-arrow-after"
+                  viewBox="0 0 10 10"
+                  refX="9"
+                  refY="5"
+                  markerWidth="4"
+                  markerHeight="4"
+                  orient="auto"
+                >
+                  <path d="M 0 1 L 9 5 L 0 9 z" fill={DEPENDENCY_AFTER_COLOR} />
+                </marker>
+                <marker
+                  id="cg-arrow-neutral"
+                  viewBox="0 0 10 10"
+                  refX="9"
+                  refY="5"
+                  markerWidth="4"
+                  markerHeight="4"
+                  orient="auto"
+                >
+                  <path d="M 0 1 L 9 5 L 0 9 z" fill={DEPENDENCY_NEUTRAL_COLOR} />
+                </marker>
+              </defs>
+
               {/* Grade vertical: os separadores de mes e as divisorias das
                   semanas. A linha do dia de hoje permanece sempre. */}
               <g>
@@ -790,21 +880,17 @@ export function TimelineBoard(props: TimelineBoardProps) {
 
 
 
-              {/* Elos de dependência entre subtarefas (desenhados sob as barras) */}
+              {/* Linhas de dependência (desenhadas sob as barras) */}
               <g>
-                {links.map((link) => {
-                  const from = boxById.get(link.source)
-                  const to = boxById.get(link.target)
-                  if (!from || !to) return null
-                  return (
-                    <path
-                      key={link.id}
-                      d={dependencyPath(from, to)}
-                      className="cg-elbow"
-                      stroke={from.row.color}
-                    />
-                  )
-                })}
+                {drawnLinks.map(({ link, path }) => (
+                  <path
+                    key={link.id}
+                    d={path.d}
+                    className={'cg-link-line' + (link.conflict ? ' cg-link-line-conflict' : '')}
+                    stroke={linkColor(link.role)}
+                    markerEnd={`url(#${markerIdOf(link.role)})`}
+                  />
+                ))}
               </g>
 
               {/* Barras */}
@@ -819,6 +905,11 @@ export function TimelineBoard(props: TimelineBoardProps) {
                   const progress = Math.min(100, Math.max(0, row.progress))
                   const doneWidth = (box.width * progress) / 100
                   const isSelected = selected.has(row.id)
+                  // Papel da linha na cadeia exibida (antes, depois, selecionada).
+                  const role = dependencyView.roles.get(row.id) ?? 'neutral'
+                  const chainOn = dependencyView.chainActive
+                  const barColor = chainOn ? roleColor(role, row.color) : row.color
+                  const dimmed = chainOn && role === 'neutral'
                   // O desenho do chip e a sua area de clique: a area e maior
                   // (e transparente), para que uma tarefa de um dia continue
                   // facil de acertar. Nos chips curtos, os punhos de
@@ -830,7 +921,7 @@ export function TimelineBoard(props: TimelineBoardProps) {
                   // Barra sendo segurada para o arraste.
                   const isGrabbing = drag?.mode === 'move' && drag.taskId === row.id
                   return (
-                    <g key={row.id} className="cg-bar-group">
+                    <g key={row.id} className="cg-bar-group" opacity={dimmed ? 0.45 : 1}>
                       {isTask && row.label ? (
                         // O responsável acompanha a barra (e não o topo da linha):
                         // com as linhas de altura dinâmica, a distância entre o
@@ -851,7 +942,7 @@ export function TimelineBoard(props: TimelineBoardProps) {
                           (isSelected ? ' cg-bar-selected' : '') +
                           (isGrabbing ? ' cg-bar-grabbing' : '')
                         }
-                        fill={withAlpha(row.color, PENDING_BAR_OPACITY)}
+                        fill={withAlpha(barColor, PENDING_BAR_OPACITY)}
                       />
                       {/* Área de clique do chip: maior que o desenho. */}
                       <rect
@@ -904,7 +995,7 @@ export function TimelineBoard(props: TimelineBoardProps) {
                           width={Math.max(doneWidth, 0)}
                           height={barHeight}
                           rx={barHeight / 2}
-                          fill={row.color}
+                          fill={barColor}
                           pointerEvents="none"
                         />
                       ) : null}
@@ -938,36 +1029,6 @@ export function TimelineBoard(props: TimelineBoardProps) {
                               />
                             </>
                           ) : null}
-                          {/* O círculo que origina o elo só aparece quando os pontos
-                              de dependência estão solicitados. */}
-                          {props.showLinkHandles ? (
-                            <circle
-                              cx={box.x + box.width}
-                              cy={barY - 5}
-                              r={3.5}
-                              fill="#eaf1f8"
-                              className="cg-link-create"
-                              onPointerDown={(event) => {
-                                const position = pointerPosition(event)
-                                const state: DragState = {
-                                  mode: 'link',
-                                  taskId: box.id,
-                                  wasSelected: false,
-                                  originX: position.x,
-                                  originY: position.y,
-                                  start: row.start ?? '',
-                                  end: row.end ?? '',
-                                  pointerX: position.x,
-                                  pointerY: position.y,
-                                }
-                                dragRef.current = state
-                                setDrag(state)
-                                event.preventDefault()
-                              }}
-                            >
-                              <title>Arrastar até outra atividade para criar dependência</title>
-                            </circle>
-                          ) : null}
                         </>
                       )}
                     </g>
@@ -975,46 +1036,23 @@ export function TimelineBoard(props: TimelineBoardProps) {
                 })}
               </g>
 
-              {/* Pontos que desfazem a dependência (acima das barras, para receber o clique) */}
+              {/* Aviso de conflito: a sucessora começa antes da predecessora */}
               <g>
-                {readonly || !props.showLinkHandles
-                  ? null
-                  : links.map((link) => {
-                  const from = boxById.get(link.source)
-                  if (!from) return null
-                  const x1 = from.x + from.width
-                  const y1 = from.y + from.height / 2
-                  return (
-                    <g key={'handle-' + link.id} className="cg-link-group">
-                      {/* Área de clique maior que o ponto visível */}
-                      <circle
-                        cx={x1}
-                        cy={y1}
-                        r={12}
-                        className="cg-link-hit"
-                        onClick={() => props.onDeleteLink(link.id)}
-                      >
-                        <title>Excluir dependência</title>
-                      </circle>
-                      <circle cx={x1} cy={y1} r={3.5} fill={from.row.color} className="cg-link-handle">
-                        <title>Excluir dependência</title>
-                      </circle>
+                {drawnLinks.map(({ link, path }) =>
+                  link.conflict ? (
+                    <g
+                      key={'aviso-' + link.id}
+                      className="cg-link-warning"
+                      transform={`translate(${path.marker.x} ${path.marker.y})`}
+                    >
+                      <title>A sucessora começa antes da predecessora</title>
+                      <path d="M 0 -6.5 L 7 5.5 L -7 5.5 Z" fill="#f5636d" stroke="#0e2137" strokeWidth="1" />
+                      <rect x="-0.7" y="-2.6" width="1.4" height="4" fill="#ffffff" rx="0.7" />
+                      <circle cx="0" cy="3.3" r="0.9" fill="#ffffff" />
                     </g>
-                  )
-                })}
+                  ) : null,
+                )}
               </g>
-
-              {/* Ligação em criação */}
-              {drag && drag.mode === 'link' ? (
-                <line
-                  x1={drag.pointerX}
-                  y1={drag.pointerY}
-                  x2={drag.pointerX + 16}
-                  y2={drag.pointerY}
-                  className="cg-elbow"
-                  stroke="#eaf1f8"
-                />
-              ) : null}
             </svg>
           </div>
         </div>
@@ -1058,48 +1096,32 @@ export function TimelineBoard(props: TimelineBoardProps) {
   )
 }
 
-/** Folga horizontal dos cotovelos que ligam as barras. */
-const LINK_ELBOW_GAP = 12
-/** Distancia minima entre a ponte da ligacao e as barras vizinhas. */
-const LINK_WRAP_CLEARANCE = 3
-
 /** Altura da barra de uma linha (tarefa ou subtarefa). */
 function barHeightOf(box: RowBox): number {
   return box.row.kind === 'task' ? TASK_BAR_HEIGHT : SUBTASK_BAR_HEIGHT
 }
 
 /**
- * Traçado do elo de dependência entre duas barras.
- *
- * Normally a linha sai do fim da barra anterior, desce e entra no começo
- * da seguinte. Quando a atividade seguinte começa antes (ou colada) no fim
- * da anterior, esse traçado voltaria para a esquerda por dentro do chip.
- * Nesse caso a linha contorna a barra: sai para a direita, curva na altura
- * média entre os dois chips e entra pela lateral do seguinte, sem
- * atravessar nenhuma das barras.
+ * Cor do papel na cadeia: o que vem antes é laranja, o que vem depois é
+ * verde e o selecionado é branco.
  */
-function dependencyPath(from: RowBox, to: RowBox): string {
-  const x1 = from.x + from.width
-  const y1 = from.y + from.height / 2
-  const x2 = to.x
-  const y2 = to.y + to.height / 2
-  const turnX = x1 + LINK_ELBOW_GAP
-  // O chip seguinte começa colado no fim do anterior (ou antes dele).
-  const wraps = x2 < turnX && y2 !== y1
-  if (wraps) {
-    // A curva acontece na altura média entre os dois chips.
-    let mid = (y1 + y2) / 2
-    // ...mas nunca sobre uma das barras: fica no vão entre as duas.
-    const below = y2 > y1
-    const gapTop = below ? y1 + barHeightOf(from) / 2 : y2 + barHeightOf(to) / 2
-    const gapBottom = below ? y2 - barHeightOf(to) / 2 : y1 - barHeightOf(from) / 2
-    if (gapBottom > gapTop + LINK_WRAP_CLEARANCE * 2) {
-      mid = Math.min(Math.max(mid, gapTop + LINK_WRAP_CLEARANCE), gapBottom - LINK_WRAP_CLEARANCE)
-    }
-    return `M ${x1} ${y1} H ${turnX} V ${mid} H ${x2} V ${y2}`
-  }
-  const elbow = Math.max(turnX, x2 - LINK_ELBOW_GAP)
-  return `M ${x1} ${y1} H ${elbow} V ${y2} H ${x2}`
+function roleColor(role: ChainRole, fallback: string): string {
+  if (role === 'before') return DEPENDENCY_BEFORE_COLOR
+  if (role === 'after') return DEPENDENCY_AFTER_COLOR
+  if (role === 'selected') return SELECTED_NODE_COLOR
+  return fallback
+}
+
+/** Cor da linha de dependência conforme o papel do vínculo. */
+function linkColor(role: ChainRole): string {
+  return roleColor(role, DEPENDENCY_NEUTRAL_COLOR)
+}
+
+/** Marcador da seta que entra na sucessora (um por cor). */
+function markerIdOf(role: ChainRole): string {
+  if (role === 'before') return 'cg-arrow-before'
+  if (role === 'after') return 'cg-arrow-after'
+  return 'cg-arrow-neutral'
 }
 
 /** Pixels por dia na escala (usado para converter o arraste em dias). */

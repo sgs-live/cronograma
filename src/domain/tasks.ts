@@ -102,6 +102,30 @@ export function computeEffectiveProgress(tasks: TaskRow[]): Map<string, number> 
   return cache
 }
 
+/** Posição da atividade entre as irmãs do mesmo pai. */
+export interface SiblingPosition {
+  /** Posição entre as irmãs (1 = primeira). */
+  current: number
+  /** Quantidade de irmãs (o próprio grupo). */
+  total: number
+}
+
+/**
+ * Posição atual da atividade entre as irmãs.
+ *
+ * A posição vem da ordem em que as atividades estão (campo `position`), e
+ * não da ordem de criação: por isso ela acompanha o "Subir"/"Descer" e o
+ * número exibido no quadro.
+ */
+export function siblingPosition(tasks: TaskRow[], taskId: string): SiblingPosition | null {
+  const task = tasks.find((item) => item.id === taskId)
+  if (!task) return null
+  const siblings = getChildren(tasks, task.parent_id ?? null)
+  const index = siblings.findIndex((item) => item.id === taskId)
+  if (index < 0) return null
+  return { current: index + 1, total: siblings.length }
+}
+
 export function hasChildren(tasks: TaskRow[], taskId: string): boolean {
   return tasks.some((task) => task.parent_id === taskId)
 }

@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -9,12 +10,14 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { planTaskDeletion, type TaskDeletionMode } from '@/domain/tasks'
-import type { TaskRow } from '@/types/domain'
+import type { DependencyRow, TaskRow } from '@/types/domain'
 
 interface DeleteTasksDialogProps {
   open: boolean
   taskIds: string[]
   tasks: TaskRow[]
+  /** Dependências do cronograma (para informar as atividades afetadas). */
+  dependencies: DependencyRow[]
   mode: TaskDeletionMode
   onModeChange: (mode: TaskDeletionMode) => void
   onConfirm: () => void
@@ -30,6 +33,7 @@ export function DeleteTasksDialog({
   open,
   taskIds,
   tasks,
+  dependencies,
   mode,
   onModeChange,
   onConfirm,
@@ -38,6 +42,24 @@ export function DeleteTasksDialog({
   const preview = planTaskDeletion(tasks, taskIds, mode)
   const descendantCount = preview.descendantsCount
   const atRoot = taskIds.every((id) => (tasks.find((task) => task.id === id)?.parent_id ?? null) === null)
+
+  // Vínculos que somem com a exclusão e atividades que ficam sem dependência.
+  const affected = useMemo(() => {
+    const removed = new Set(preview.removedIds)
+    const names = new Map<string, string>()
+    let count = 0
+    for (const dep of dependencies) {
+      const removesPredecessor = removed.has(dep.predecessor_id)
+      const removesSuccessor = removed.has(dep.successor_id)
+      if (!removesPredecessor && !removesSuccessor) continue
+      count += 1
+      const otherId = removesPredecessor ? dep.successor_id : dep.predecessor_id
+      if (removesPredecessor && removesSuccessor) continue
+      const other = tasks.find((task) => task.id === otherId)
+      if (other) names.set(other.id, other.name)
+    }
+    return { count, names: [...names.values()] }
+  }, [dependencies, preview.removedIds, tasks])
 
   return (
     <Dialog
@@ -58,6 +80,21 @@ export function DeleteTasksDialog({
               : 'As dependências relacionadas também serão excluídas. Esta ação não pode ser desfeita.'}
           </DialogDescription>
         </DialogHeader>
+
+        {affected.count > 0 ? (
+          <div className="rounded-lg border border-border bg-muted/40 p-3 text-sm">
+            <p className="font-medium text-foreground">
+              {affected.count === 1
+                ? '1 vínculo de dependência será removido'
+                : affected.count + ' vínculos de dependência serão removidos'}
+            </p>
+            {affected.names.length > 0 ? (
+              <p className="mt-1 text-muted-foreground">
+                Atividades afetadas: {affected.names.join(', ')}.
+              </p>
+            ) : null}
+          </div>
+        ) : null}
 
         {descendantCount > 0 ? (
           <div className="flex flex-col gap-2">

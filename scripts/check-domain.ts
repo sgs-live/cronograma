@@ -2,21 +2,33 @@ import assert from 'node:assert/strict'
 import { buildSvarLinks, buildSvarTasks } from '../src/features/gantt/svar/mapping'
 import { buildCompositionDataset, groupNodeId, taskNodeId } from '../src/features/gantt/svar/compositionMapping'
 import { COMPOSITION_COLUMNS, hasFlexibleColumnLast } from '../src/features/gantt/svar/columns'
-import { applyIndentTask, applyMovePeriod, applyMoveTask, applyReparentTask, applyResizePeriod, collectSubtreeIds, computeEffectiveProgress, computeEffectiveRanges, listParentCandidates, nextPosition, planTaskDeletion, sortTasksParentsFirst } from '../src/domain/tasks'
+import { applyIndentTask, applyMovePeriod, applyMoveTask, applyReparentTask, applyResizePeriod, collectSubtreeIds, computeEffectiveProgress, computeEffectiveRanges, listParentCandidates, nextPosition, planTaskDeletion, siblingPosition, sortTasksParentsFirst } from '../src/domain/tasks'
 import { NEUTRAL_TASK_COLOR } from '../src/domain/colors'
-import { hasDependency, wouldCreateDependencyCycle } from '../src/domain/dependencies'
+import {
+  alignDatesToPredecessors,
+  buildDependencyChain,
+  detectDependencyDateConflicts,
+  groupDependencyCandidates,
+  hasDependency,
+  listPredecessorCandidates,
+  wouldCreateDependencyCycle,
+} from '../src/domain/dependencies'
 import { normalizeResponsibleName } from '../src/domain/responsible'
 import { executionStatus } from '../src/domain/taskStatus'
 import { addDays, addDaysISO, formatISODate, parseISODate, svarDateToISO, todayISO } from '../src/lib/dates'
 import {
   TIMELINE_RIGHT_PADDING,
+  buildActivityNumbers,
+  buildDependencyView,
   buildTimelineRows,
   buildTimelineScale,
-  buildVisibleLinks,
-  findLinkTarget,
+  buildVisibleRepresentatives,
   fitTimelineRows,
   lightenColor,
+  routeDependencyPaths,
   xOfDate,
+  type DependencyRouteBar,
+  type DependencyRouteRequest,
 } from '../src/domain/timeline'
 import type { DependencyRow, TaskRow } from '../src/types/domain'
 
@@ -586,14 +598,18 @@ check('linha do tempo: posição horizontal das datas', () => {
 
 check('linha do tempo: dependências só aparecem quando as duas pontas estão visíveis', () => {
   const rows = buildTimelineRows(boardTasks)
-  const links = buildVisibleLinks(
+  const representatives = buildVisibleRepresentatives(boardTasks, new Set())
+  const view = buildDependencyView(
     [
-      { id: 'd1', predecessor_id: 'b1a', successor_id: 'b1b' },
-      { id: 'd2', predecessor_id: 'b1a', successor_id: 'inexistente' },
+      { id: 'd1', project_id: 'p', predecessor_id: 'b1a', successor_id: 'b1b', type: 'FS', lag: 0, created_at: '' },
+      { id: 'd2', project_id: 'p', predecessor_id: 'b1a', successor_id: 'inexistente', type: 'FS', lag: 0, created_at: '' },
     ],
     rows,
+    representatives,
+    computeEffectiveRanges(boardTasks),
+    null,
   )
-  assert.deepEqual(links.map((link) => link.id), ['d1'])
+  assert.deepEqual(view.links.map((link) => link.id), ['d1'])
 })
 
 check('linha do tempo: mover desloca a atividade e a subárvore preservando os intervalos', () => {
@@ -617,6 +633,57 @@ check('linha do tempo: redimensionar altera o período próprio da atividade', (
   assert.equal(invalid.changed[0].start_date, '2026-01-10')
   assert.equal(invalid.changed[0].end_date, '2026-01-25')
 })
+// ---------- Posição e numeração ----------
+check('numeração: o número segue a posição, não a ordem de criação', () => {
+  // As atividades foram gravadas numa ordem que não é a das posições.
+  const shuffled: TaskRow[] = [
+    baseTask({ id: 'g', name: 'Grupo', position: 0 }),
+    baseTask({ id: 's1', name: 'C', position: 2, parent_id: 'g' }),
+    baseTask({ id: 's2', name: 'A', position: 0, parent_id: 'g' }),
+    baseTask({ id: 's3', name: 'B', position: 1, parent_id: 'g' }),
+  ]
+  const numbers = buildActivityNumbers(shuffled)
+  assert.equal(numbers.get('s2'), 1)
+  assert.equal(numbers.get('s3'), 2)
+  assert.equal(numbers.get('s1'), 3)
+  // O agrupamento não recebe número.
+  assert.equal(numbers.get('g'), undefined)
+
+  // E o quadro mostra a mesma ordem.
+  const rows = buildTimelineRows(shuffled)
+  assert.deepEqual(rows.map((row) => row.id), ['g', 's2', 's3', 's1'])
+  assert.deepEqual(rows.map((row) => row.number), [0, 1, 2, 3])
+})
+
+check('posição: a posição entre as irmãs vem da ordem das posições', () => {
+  const tasks: TaskRow[] = [
+    baseTask({ id: 'g', name: 'Grupo', position: 0 }),
+    baseTask({ id: 'c', name: 'C', position: 2, parent_id: 'g' }),
+    baseTask({ id: 'a', name: 'A', position: 0, parent_id: 'g' }),
+    baseTask({ id: 'b', name: 'B', position: 1, parent_id: 'g' }),
+  ]
+  assert.deepEqual(siblingPosition(tasks, 'a'), { current: 1, total: 3 })
+  assert.deepEqual(siblingPosition(tasks, 'b'), { current: 2, total: 3 })
+  assert.deepEqual(siblingPosition(tasks, 'c'), { current: 3, total: 3 })
+})
+
+check('posição: subir troca com a irmã imediatamente acima e renumera', () => {
+  const tasks: TaskRow[] = [
+    baseTask({ id: 'a', name: 'A', position: 0, parent_id: 'g' }),
+    baseTask({ id: 'b', name: 'B', position: 1, parent_id: 'g' }),
+    baseTask({ id: 'c', name: 'C', position: 2, parent_id: 'g' }),
+  ]
+  const result = applyMoveTask(tasks, { id: 'c', mode: 'up' })
+  assert.ok(result.ok)
+  if (result.ok) {
+    const numbers = buildActivityNumbers(result.tasks)
+    assert.equal(numbers.get('a'), 1)
+    assert.equal(numbers.get('c'), 2)
+    assert.equal(numbers.get('b'), 3)
+    assert.deepEqual(siblingPosition(result.tasks, 'c'), { current: 2, total: 3 })
+  }
+})
+
 // ---------- Responsável ----------
 check('responsável: vazio vira NULL (o banco recusa string vazia)', () => {
   // O banco aceita NULL ou um texto de 1 a 200 caracteres: string vazia viola
@@ -637,25 +704,489 @@ check('status: o selo da execução deriva do progresso', () => {
   assert.equal(executionStatus(100).className, 'tdm-status-done')
 })
 
-// ---------- Alvo do elo de dependência ----------
-check('elo: o alvo aceita o dropped perto da barra mesmo em barras curtas', () => {
-  const boxes = [
-    { id: 'b1', x: 100, width: 300, y: 0, height: 46 },
-    { id: 'b1a', x: 100, width: 30, y: 46, height: 26 },
-    { id: 'b1b', x: 140, width: 30, y: 72, height: 26 },
-  ]
+// ---------- Dependências: cadeia, candidatas, conflitos e traçado ----------
+const depTasks: TaskRow[] = [
+  baseTask({ id: 'g1', name: 'Requisitos', position: 0, start_date: '2026-01-05', end_date: '2026-01-20' }),
+  baseTask({ id: 'g1a', parent_id: 'g1', name: 'Levantar', position: 0, start_date: '2026-01-05', end_date: '2026-01-10' }),
+  baseTask({ id: 'g1b', parent_id: 'g1', name: 'Validar', position: 1, start_date: '2026-01-12', end_date: '2026-01-20' }),
+  baseTask({ id: 'g2', name: 'Desenvolvimento', position: 1, start_date: '2026-01-08', end_date: '2026-01-15' }),
+  baseTask({ id: 's1', name: 'Planejar', position: 2, start_date: '2026-01-01', end_date: '2026-01-03' }),
+]
 
-  // Dentro da barra: alvo imediato.
-  assert.equal(findLinkTarget(boxes, 150, 80), 'b1b')
-  // Perto da barra (barras de poucos dias são difíceis de acertar).
-  assert.equal(findLinkTarget(boxes, 175, 82), 'b1b')
-  assert.equal(findLinkTarget(boxes, 110, 55), 'b1a')
-  // Longe demais: não há alvo.
-  assert.equal(findLinkTarget(boxes, 400, 82), null)
-  // Linha muito distante na vertical: não há alvo.
-  assert.equal(findLinkTarget(boxes, 150, 300), null)
-  // Fora de qualquer linha: não há alvo.
-  assert.equal(findLinkTarget([], 150, 80), null)
+const depDeps: DependencyRow[] = [
+  { id: 'd1', project_id: 'p', predecessor_id: 's1', successor_id: 'g1a', type: 'FS', lag: 0, created_at: '' },
+  { id: 'd2', project_id: 'p', predecessor_id: 'g1a', successor_id: 'g1b', type: 'FS', lag: 0, created_at: '' },
+]
+
+check('dependências: a cadeia reúne predecessoras e sucessoras, diretas e indiretas', () => {
+  const chain = buildDependencyChain(depDeps, 'g1b')
+  assert.deepEqual([...chain.before].sort(), ['g1a', 's1'])
+  assert.equal(chain.after.size, 0)
+
+  const forward = buildDependencyChain(depDeps, 's1')
+  assert.deepEqual([...forward.after].sort(), ['g1a', 'g1b'])
+  assert.equal(forward.before.size, 0)
+})
+
+check('dependências: as candidatas excluem a própria, os ancestrais, as subtarefas e os ciclos', () => {
+  const numbers = buildActivityNumbers(depTasks)
+  // Só as atividades reais (sem subtarefas) recebem número: o agrupamento
+  // g1 é pulado.
+  assert.equal(numbers.get('g1'), undefined)
+  assert.equal(numbers.get('g1a'), 1)
+  assert.equal(numbers.get('g1b'), 2)
+  assert.equal(numbers.get('g2'), 3)
+  assert.equal(numbers.get('s1'), 4)
+
+  // A linha do agrupamento não recebe número no quadro.
+  const rows = buildTimelineRows(depTasks)
+  assert.equal(rows[0].number, 0)
+  assert.equal(rows[1].number, 1)
+
+  // Editando a subtarefa g1b: nem ela, nem o grupo pai ficam na lista.
+  const candidates = listPredecessorCandidates(depTasks, depDeps, 'g1b', numbers)
+  const ids = candidates.map((candidate) => candidate.id)
+  assert.ok(!ids.includes('g1b'))
+  assert.ok(!ids.includes('g1'))
+  assert.ok(ids.includes('g1a'))
+  assert.ok(ids.includes('g2'))
+  assert.ok(ids.includes('s1'))
+
+  // Editando s1: g1a e g1b já levam até ela e fechariam um ciclo.
+  const forS1 = listPredecessorCandidates(depTasks, depDeps, 's1', numbers).map((candidate) => candidate.id)
+  assert.ok(!forS1.includes('g1a'))
+  assert.ok(!forS1.includes('g1b'))
+
+  // O agrupamento (g1, que tem subtarefas) não é uma atividade real: não entra
+  // na lista de predecessoras.
+  const forG2 = listPredecessorCandidates(depTasks, depDeps, 'g2', numbers).map((candidate) => candidate.id)
+  assert.ok(!forG2.includes('g1'))
+  assert.ok(forG2.includes('g1a'))
+  assert.ok(forG2.includes('g1b'))
+
+  // As candidatas vêm agrupadas pela atividade pai.
+  const groups = groupDependencyCandidates(candidates)
+  assert.deepEqual(groups.map((group) => group.id).sort(), ['g1', 'root'])
+  assert.equal(groups.find((group) => group.id === 'g1')?.label, 'Requisitos')
+})
+
+check('dependências: conflito só quando a sucessora começa antes da predecessora', () => {
+  const numbers = buildActivityNumbers(depTasks)
+  const candidates = listPredecessorCandidates(depTasks, depDeps, 'g1b', numbers)
+  const g1a = candidates.find((candidate) => candidate.id === 'g1a')!
+
+  // Mesmo dia ou depois: válido.
+  assert.equal(detectDependencyDateConflicts([g1a], '2026-01-05').length, 0)
+  assert.equal(detectDependencyDateConflicts([g1a], '2026-01-12').length, 0)
+
+  // Antes: conflito.
+  const conflicts = detectDependencyDateConflicts([g1a], '2026-01-03')
+  assert.equal(conflicts.length, 1)
+  assert.equal(conflicts[0].predecessorStart, '2026-01-05')
+
+  // "Ajustar datas": o início vai para o da predecessora, com a mesma duração.
+  const aligned = alignDatesToPredecessors('2026-01-03', '2026-01-10', conflicts)
+  assert.equal(aligned.start, '2026-01-05')
+  assert.equal(aligned.end, '2026-01-12')
+})
+
+check('dependências: a visão do quadro dá o papel de cada linha e de cada vínculo', () => {
+  const rows = buildTimelineRows(depTasks)
+  const representatives = buildVisibleRepresentatives(depTasks, new Set())
+  const ranges = computeEffectiveRanges(depTasks)
+  const view = buildDependencyView(depDeps, rows, representatives, ranges, 'g1b')
+
+  assert.equal(view.chainActive, true)
+  assert.equal(view.roles.get('g1b'), 'selected')
+  assert.equal(view.roles.get('g1a'), 'before')
+  assert.equal(view.roles.get('s1'), 'before')
+  assert.equal(view.roles.get('g2'), 'neutral')
+  // O vínculo que entra na selecionada é laranja.
+  assert.equal(view.links.find((link) => link.id === 'd2')?.role, 'before')
+  assert.equal(view.links.find((link) => link.id === 'd1')?.role, 'before')
+
+  // A sucessora que começa antes da predecessora é marcada como conflito.
+  const conflictView = buildDependencyView(
+    [
+      { id: 'd3', project_id: 'p', predecessor_id: 'g1b', successor_id: 's1', type: 'FS', lag: 0, created_at: '' },
+    ],
+    rows,
+    representatives,
+    ranges,
+    'g1b',
+  )
+  assert.equal(conflictView.links[0].conflict, true)
+
+  // Com o grupo recolhido, a linha nasce na barra resumo.
+  const collapsed = buildVisibleRepresentatives(depTasks, new Set(['g1']))
+  assert.equal(collapsed.get('g1a'), 'g1')
+  assert.equal(collapsed.get('g1b'), 'g1')
+  const collapsedView = buildDependencyView(
+    depDeps,
+    buildTimelineRows(depTasks, new Set(['g1'])),
+    collapsed,
+    ranges,
+    'g1b',
+  )
+  assert.equal(collapsedView.roles.get('g1'), 'selected')
+})
+
+// ---------- Roteador global de dependências (Regra A) ----------
+const routeRow = (rowId: string, x: number, width: number, centerY: number, barHeight = 9, rowHeight = 26): DependencyRouteBar => ({
+  rowId,
+  x,
+  y: centerY - rowHeight / 2,
+  width,
+  height: rowHeight,
+  barHeight,
+})
+
+type RouteSegment = { ax: number; ay: number; bx: number; by: number }
+
+function routePoints(d: string): Array<Array<[number, number]>> {
+  const subpaths: Array<Array<[number, number]>> = []
+  const token = /([ML])\s*(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)/g
+  let match: RegExpExecArray | null
+  while ((match = token.exec(d)) !== null) {
+    const point: [number, number] = [Number(match[2]), Number(match[3])]
+    if (match[1] === 'M') subpaths.push([point])
+    else if (subpaths.length > 0) subpaths[subpaths.length - 1].push(point)
+  }
+  return subpaths
+}
+
+function routeBends(d: string): number {
+  let total = 0
+  for (const subpath of routePoints(d)) total += Math.max(0, subpath.length - 2)
+  return total
+}
+
+function routeSegments(d: string): RouteSegment[] {
+  const segments: RouteSegment[] = []
+  for (const subpath of routePoints(d)) {
+    for (let i = 1; i < subpath.length; i += 1) {
+      segments.push({ ax: subpath[i - 1][0], ay: subpath[i - 1][1], bx: subpath[i][0], by: subpath[i][1] })
+    }
+  }
+  return segments
+}
+
+/**
+ * O chip é uma pílula (retângulo com pontas arredondadas), não um retângulo.
+ * Um segmento que entra pela porta lateral deslocada atravessa o canto do
+ * retângulo circunscrito, mas fica fora da pílula — por isso o teste usa a
+ * geometria real do chip, com uma margem interna de 0,3 px.
+ */
+function segmentEntersPill(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  bar: DependencyRouteBar,
+  eps = 0.3,
+): boolean {
+  const cy = bar.y + bar.height / 2
+  const radius = Math.min(bar.barHeight, bar.width) / 2
+  const inner = radius - eps
+  if (inner <= 0) return false
+  const leftCap = bar.x + radius
+  const rightCap = bar.x + bar.width - radius
+  const length = Math.hypot(bx - ax, by - ay)
+  const steps = Math.max(2, Math.ceil(length / 0.2))
+  for (let index = 0; index <= steps; index += 1) {
+    const t = index / steps
+    const x = ax + (bx - ax) * t
+    const y = ay + (by - ay) * t
+    if (x >= leftCap && x <= rightCap) {
+      if (Math.abs(y - cy) < inner) return true
+    } else if (x < leftCap) {
+      if ((x - leftCap) * (x - leftCap) + (y - cy) * (y - cy) < inner * inner) return true
+    } else if ((x - rightCap) * (x - rightCap) + (y - cy) * (y - cy) < inner * inner) {
+      return true
+    }
+  }
+  return false
+}
+
+function assertRoutesClear(
+  routes: Map<string, { d: string }>,
+  bars: DependencyRouteBar[],
+  label: string,
+): void {
+  assert.ok(routes.size > 0, label + ': nenhuma rota foi gerada')
+  for (const [id, route] of routes) {
+    for (const segment of routeSegments(route.d)) {
+      for (const bar of bars) {
+        assert.equal(
+          segmentEntersPill(segment.ax, segment.ay, segment.bx, segment.by, bar),
+          false,
+          label + ': ' + id + ' atravessa o chip ' + bar.rowId,
+        )
+      }
+    }
+    // O último trecho antes de uma porta lateral precisa ter o tamanho mínimo
+    // para caber a seta sem encostar na dobra anterior nem no chip.
+    const subpaths = routePoints(route.d)
+    const lastSubpath = subpaths[subpaths.length - 1] ?? []
+    if (lastSubpath.length >= 2) {
+      const a = lastSubpath[lastSubpath.length - 2]
+      const b = lastSubpath[lastSubpath.length - 1]
+      if (Math.abs(a[1] - b[1]) < 0.05) {
+        const tail = Math.abs(b[0] - a[0])
+        assert.ok(tail >= 15.9, label + ': ' + id + ' tem aproximação horizontal curta (' + tail.toFixed(1) + ' px)')
+      }
+    }
+  }
+  const ids = [...routes.keys()]
+  for (let i = 0; i < ids.length; i += 1) {
+    for (let j = i + 1; j < ids.length; j += 1) {
+      const a = routeSegments(routes.get(ids[i])!.d)
+      const b = routeSegments(routes.get(ids[j])!.d)
+      for (const sa of a) {
+        for (const sb of b) {
+          // Cruzamento ou sobreposição entre elos diferentes: nenhum trecho
+          // pode se tocar (os testes não compartilham portas).
+          const collinearH = Math.abs(sa.ay - sa.by) < 0.05 && Math.abs(sb.ay - sb.by) < 0.05 && Math.abs(sa.ay - sb.ay) < 0.05
+          const collinearV = Math.abs(sa.ax - sa.bx) < 0.05 && Math.abs(sb.ax - sb.bx) < 0.05 && Math.abs(sa.ax - sb.ax) < 0.05
+          if (collinearH) {
+            const overlap = Math.min(Math.max(sa.ax, sa.bx), Math.max(sb.ax, sb.bx)) - Math.max(Math.min(sa.ax, sa.bx), Math.min(sb.ax, sb.bx))
+            assert.ok(overlap <= 0.05, label + ': ' + ids[i] + ' e ' + ids[j] + ' se sobrepõem')
+            continue
+          }
+          if (collinearV) {
+            const overlap = Math.min(Math.max(sa.ay, sa.by), Math.max(sb.ay, sb.by)) - Math.max(Math.min(sa.ay, sa.by), Math.min(sb.ay, sb.by))
+            assert.ok(overlap <= 0.05, label + ': ' + ids[i] + ' e ' + ids[j] + ' se sobrepõem')
+            continue
+          }
+          // Um vertical e outro horizontal: cruzam se o x do vertical está no
+          // intervalo do horizontal e o y do horizontal está no intervalo do vertical.
+          const aHorizontal = Math.abs(sa.ay - sa.by) < 0.05
+          const bHorizontal = Math.abs(sb.ay - sb.by) < 0.05
+          if (aHorizontal === bHorizontal) continue
+          const horizontal = aHorizontal ? sa : sb
+          const vertical = aHorizontal ? sb : sa
+          const hx0 = Math.min(horizontal.ax, horizontal.bx) - 0.05
+          const hx1 = Math.max(horizontal.ax, horizontal.bx) + 0.05
+          const vy0 = Math.min(vertical.ay, vertical.by) - 0.05
+          const vy1 = Math.max(vertical.ay, vertical.by) + 0.05
+          const crosses = vertical.ax >= hx0 && vertical.ax <= hx1 && horizontal.ay >= vy0 && horizontal.ay <= vy1
+          assert.ok(!crosses, label + ': ' + ids[i] + ' e ' + ids[j] + ' se cruzam')
+        }
+      }
+    }
+  }
+}
+
+check('roteador: leque do MLE usa portas curtas e trilho livre, sem cruzar chips nem elos', () => {
+  const bars = [
+    routeRow('4', 456, 138, 13),
+    routeRow('5', 456, 99, 39),
+    routeRow('6', 561, 86, 65),
+    routeRow('7', 640, 18, 91),
+  ]
+  const requests: DependencyRouteRequest[] = [
+    { id: '4-5', source: bars[0], target: bars[1] },
+    { id: '4-6', source: bars[0], target: bars[2] },
+    { id: '5-7', source: bars[1], target: bars[3] },
+  ]
+  const routes = routeDependencyPaths(requests, { bounds: { left: 0, top: 0, right: 800, bottom: 130 }, obstacles: bars })
+  assert.equal(routes.size, 3)
+  for (const route of routes.values()) assert.equal(route.bridges.length, 0)
+  assert.equal(routes.get('4-5')!.bridges.length + routes.get('4-6')!.bridges.length + routes.get('5-7')!.bridges.length, 0)
+
+  // 4→5 e 4→6 saem pela base e entram pelo topo, em x diferentes.
+  for (const id of ['4-5', '4-6']) {
+    const points = routePoints(routes.get(id)!.d).flat()
+    assert.equal(points.length, 2, id + ' deveria ser uma vertical direta')
+    assert.ok(Math.abs(points[0][0] - points[1][0]) < 0.01, id + ' deveria ser vertical')
+    assert.ok(points[1][1] > points[0][1], id + ' deveria descer')
+    assert.equal(routeBends(routes.get(id)!.d), 0)
+  }
+  const p45 = routePoints(routes.get('4-5')!.d).flat()
+  const p46 = routePoints(routes.get('4-6')!.d).flat()
+  assert.ok(p45[0][0] >= 456 && p45[0][0] <= 555, 'porta de 4→5 deve ficar na sobreposição')
+  assert.ok(p46[0][0] > 555, 'porta de 4→6 deve ficar fora do chip 5')
+
+  // 5→7 usa o trilho livre à esquerda do chip 6 e entra pela esquerda de 7.
+  const p57 = routePoints(routes.get('5-7')!.d).flat()
+  assert.equal(routeBends(routes.get('5-7')!.d), 1)
+  assert.ok(p57.some((point) => Math.abs(point[0] - 640) < 0.01 && Math.abs(point[1] - 91) < 0.5), 'deve entrar pela esquerda de 7')
+  assert.ok(p57[0][1] > 39, 'deve sair pela base de 5')
+
+  assertRoutesClear(routes as Map<string, { d: string }>, bars, 'MLE')
+})
+
+check('roteador: chip no meio da sobreposição obriga a contornar sem atravessar', () => {
+  const bars = [
+    routeRow('A', 100, 120, 13),
+    routeRow('C', 90, 140, 39),
+    routeRow('B', 120, 80, 65),
+  ]
+  const routes = routeDependencyPaths(
+    [{ id: 'A-B', source: bars[0], target: bars[2] }],
+    { bounds: { left: 0, top: 0, right: 360, bottom: 110 }, obstacles: bars },
+  )
+  assert.equal(routes.size, 1)
+  assert.equal(routes.get('A-B')!.bridges.length, 0)
+  assertRoutesClear(routes as Map<string, { d: string }>, bars, 'sobreposição bloqueada')
+})
+
+check('roteador: elo em L não cruza a vertical de outro elo (ocupação global)', () => {
+  const bars = [
+    routeRow('A', 80, 30, 13),
+    routeRow('C', 105, 20, 39),
+    routeRow('B', 140, 20, 65),
+    routeRow('D', 105, 20, 91),
+  ]
+  const routes = routeDependencyPaths(
+    [
+      { id: 'A-B', source: bars[0], target: bars[2] },
+      { id: 'C-D', source: bars[1], target: bars[3] },
+    ],
+    { bounds: { left: 0, top: 0, right: 260, bottom: 130 }, obstacles: bars },
+  )
+  assert.equal(routes.size, 2)
+  assert.equal(routes.get('A-B')!.bridges.length, 0)
+  assert.equal(routes.get('C-D')!.bridges.length, 0)
+  assertRoutesClear(routes as Map<string, { d: string }>, bars, 'elos em L')
+})
+
+check('roteador: sucessora à esquerda (conflito) contorna sem atravessar chips', () => {
+  const bars = [
+    routeRow('A', 160, 40, 13),
+    routeRow('B', 80, 40, 39),
+  ]
+  const routes = routeDependencyPaths(
+    [{ id: 'A-B', source: bars[0], target: bars[1] }],
+    { bounds: { left: 0, top: 0, right: 280, bottom: 90 }, obstacles: bars },
+  )
+  assert.equal(routes.size, 1)
+  assert.equal(routes.get('A-B')!.bridges.length, 0)
+  assertRoutesClear(routes as Map<string, { d: string }>, bars, 'conflito')
+})
+
+check('roteador: elo dentro do grupo recolhido (mesma barra) vira um laço limpo', () => {
+  const bar = routeRow('G', 100, 60, 13)
+  const routes = routeDependencyPaths(
+    [{ id: 'self', source: bar, target: bar }],
+    { bounds: { left: 0, top: 0, right: 280, bottom: 80 }, obstacles: [bar] },
+  )
+  assert.equal(routes.size, 1)
+  assert.equal(routes.get('self')!.bridges.length, 0)
+  assertRoutesClear(routes as Map<string, { d: string }>, [bar], 'laço')
+})
+
+check('roteador: alvo pequeno e sobreposto usa ligação direta e mantém a seta legível', () => {
+  // Alvo de um dia (pílula quase circular) logo abaixo de uma barra larga e
+  // dentro da projeção horizontal dela: cabe uma vertical direta, sem dobras.
+  const bars = [
+    routeRow('src', 280, 70, 13),
+    routeRow('dot', 300, 9, 39),
+    routeRow('below', 180, 130, 65),
+  ]
+  const routes = routeDependencyPaths(
+    [{ id: 'src-dot', source: bars[0], target: bars[1] }],
+    { bounds: { left: 0, top: 0, right: 440, bottom: 100 }, obstacles: bars },
+  )
+  assert.equal(routes.size, 1)
+  const path = routes.get('src-dot')!
+  assert.equal(path.bridges.length, 0)
+  assert.equal(routeBends(path.d), 0, 'a sobreposição vertical deve ser uma reta')
+  const points = routePoints(path.d).flat()
+  const before = points[points.length - 2]
+  const tip = points[points.length - 1]
+  const tail = Math.abs(tip[0] - before[0]) + Math.abs(tip[1] - before[1])
+  assert.ok(tail >= 15.9, 'o trecho final deve ter pelo menos 16 px para a seta')
+  assertRoutesClear(routes as Map<string, { d: string }>, bars, 'alvo pequeno')
+})
+
+check('roteador: nós pequenos quase colados usam a ligação mais curta (8→9)', () => {
+  // Duas pílulas circulares de um dia, em linhas vizinhas e quase coladas na
+  // horizontal. Não há obstáculo: a rota deve ser um L curto, sem contorno.
+  const bars = [routeRow('8', 632, 6.5, 24), routeRow('9', 639.5, 6, 50)]
+  const routes = routeDependencyPaths(
+    [{ id: '8-9', source: bars[0], target: bars[1] }],
+    { bounds: { left: 0, top: 0, right: 700, bottom: 63 }, obstacles: bars },
+  )
+  assert.equal(routes.size, 1)
+  const route = routes.get('8-9')!
+  assert.equal(route.bridges.length, 0)
+  const subpaths = routePoints(route.d)
+  assert.equal(subpaths.length, 1, 'a ligação 8→9 deve ser um único caminho contínuo')
+  const points = subpaths[0]
+  assert.ok(points.length <= 3, 'a ligação 8→9 deve ter no máximo uma dobra, sem zigue-zague')
+  assert.ok(routeBends(route.d) <= 1)
+  // A ponta precisa tocar o topo real da pílula circular do 9 (50 - 3 = 47).
+  const tip = points[points.length - 1]
+  assert.ok(Math.abs(tip[0] - 642.5) < 0.05)
+  assert.ok(Math.abs(tip[1] - 47) < 0.05)
+  const length = routeSegments(route.d).reduce((sum, seg) => sum + Math.abs(seg.bx - seg.ax) + Math.abs(seg.by - seg.ay), 0)
+  assert.ok(length < 40, 'a ligação 8→9 não deve dar a volta (comprimento ' + length.toFixed(1) + ' px)')
+  assertRoutesClear(routes as Map<string, { d: string }>, bars, 'nós colados')
+})
+
+check('roteador: pílulas pequenas sobrepostas ou coladas resolvem com reta ou um cotovelo', () => {
+  const cases: Array<{ label: string; targetX: number; maxBends: number }> = [
+    { label: 'sobreposição parcial', targetX: 82, maxBends: 0 },
+    { label: 'coladas', targetX: 86, maxBends: 1 },
+    { label: 'vão de 3 px', targetX: 89, maxBends: 1 },
+  ]
+  for (const item of cases) {
+    const bars = [routeRow('s', 80, 6, 24), routeRow('t', item.targetX, 6, 50)]
+    const routes = routeDependencyPaths(
+      [{ id: 's-t', source: bars[0], target: bars[1] }],
+      { bounds: { left: 0, top: 0, right: 260, bottom: 90 }, obstacles: bars },
+    )
+    assert.equal(routes.size, 1, item.label)
+    const route = routes.get('s-t')!
+    assert.equal(route.bridges.length, 0, item.label)
+    assert.ok(routeBends(route.d) <= item.maxBends, item.label + ': dobras demais em ' + route.d)
+    assertRoutesClear(routes as Map<string, { d: string }>, bars, item.label)
+  }
+})
+
+check('roteador: topologia não planar usa pontes explícitas e nunca atravessa chips', () => {
+  // K3,3: três origens e três destinos, todos ligados entre si. Não é planar,
+  // então pelo menos uma travessia é inevitável — e ela precisa virar ponte.
+  const bars = [
+    routeRow('s0', 60, 70, 13),
+    routeRow('s1', 60, 70, 39),
+    routeRow('s2', 60, 70, 65),
+    routeRow('t0', 190, 70, 91),
+    routeRow('t1', 190, 70, 117),
+    routeRow('t2', 190, 70, 143),
+  ]
+  const requests: DependencyRouteRequest[] = []
+  for (let i = 0; i < 3; i += 1) {
+    for (let j = 0; j < 3; j += 1) {
+      requests.push({ id: 'e' + i + j, source: bars[i], target: bars[3 + j] })
+    }
+  }
+  const routes = routeDependencyPaths(requests, {
+    bounds: { left: 0, top: 0, right: 360, bottom: 170 },
+    obstacles: bars,
+  })
+  assert.equal(routes.size, 9)
+  let bridgeCount = 0
+  for (const route of routes.values()) bridgeCount += route.bridges.length
+  assert.ok(bridgeCount > 0, 'K3,3 precisa de pelo menos uma ponte')
+  for (const route of routes.values()) {
+    if (route.bridges.length > 0) {
+      assert.ok(routePoints(route.d).length >= 2, 'ponte precisa abrir um vão no caminho')
+      for (const bridge of route.bridges) {
+        assert.ok(Number.isFinite(bridge.x) && Number.isFinite(bridge.y))
+      }
+    }
+    for (const segment of routeSegments(route.d)) {
+      for (const bar of bars) {
+        assert.equal(
+          segmentEntersPill(segment.ax, segment.ay, segment.bx, segment.by, bar),
+          false,
+          'ponte não pode atravessar o chip ' + bar.rowId,
+        )
+      }
+    }
+  }
 })
 
 console.log('Todos os ' + passed + ' grupos de testes de domínio passaram.')

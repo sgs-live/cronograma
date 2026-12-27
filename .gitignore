@@ -29,3 +29,6 @@ dist-ssr
 
 # Metadados locais do Supabase CLI
 supabase/.temp
+
+# Perfil temporário do Chrome usado para renderizar mocks (headless)
+.chrome-mock

@@ -232,10 +232,13 @@
 
 /* Coluna de atividades */
 .cg-board-side {
+  /* As três colunas da lista: número, nome e "Após". */
+  --cg-num-width: 34px;
+  --cg-after-width: 66px;
   z-index: 3;
   display: flex;
   flex-direction: column;
-  width: 288px;
+  width: 360px;
   flex: none;
   height: 100%;
   min-height: 0;
@@ -257,10 +260,13 @@
   z-index: 4;
   background: var(--cg-surface-raised);
   height: 56px;
-  display: flex;
+  display: grid;
+  /* As mesmas colunas das linhas: cada rótulo fica sobre o que ele nomeia. */
+  grid-template-columns:
+    var(--cg-num-width)
+    minmax(0, 1fr)
+    var(--cg-after-width);
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
   padding: 0 12px;
   border-bottom: 1px solid var(--cg-grid);
   color: var(--cg-head);
@@ -274,6 +280,7 @@
 /* O titulo do cabecalho usa outra fonte (Figtree) e fica a esquerda, para
    nao se confundir com o nome das atividades. */
 .cg-board-side-head-title {
+  grid-column: 2;
   min-width: 0;
   font-family: 'Figtree Variable', Figtree, sans-serif;
   font-size: 13px;
@@ -282,51 +289,29 @@
   color: var(--cg-head);
 }
 
-/* Botoes de expandir e fechar todas as subtarefas. */
-.cg-board-side-head-actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-}
-
-.cg-board-head-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
+/* Título da coluna "Após": centrado sobre a coluna dos chips. */
+.cg-board-side-head-after {
+  grid-column: 3;
+  justify-self: center;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   color: var(--cg-text-muted);
-  cursor: pointer;
-  transition: background-color 0.12s ease, color 0.12s ease;
-}
-
-.cg-board-head-btn:hover:not(:disabled) {
-  background: rgba(32, 106, 161, 0.28);
-  color: var(--cg-head);
-}
-
-.cg-board-head-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.cg-board-head-btn:focus-visible {
-  outline: 2px solid var(--cg-grid-strong);
-  outline-offset: 1px;
 }
 
 .cg-board-row {
   /* A coluna de atividades rola com a direcao invertida (barra a esquerda);
      as linhas mantem o conteudo na direcao normal. */
   direction: ltr;
-  display: flex;
+  display: grid;
+  /* As mesmas colunas do cabeçalho: número, nome e "Após". */
+  grid-template-columns:
+    var(--cg-num-width)
+    minmax(0, 1fr)
+    var(--cg-after-width);
   align-items: center;
-  padding: 0 16px;
+  padding: 0 12px;
   border-bottom: 1px solid rgba(29, 93, 142, 0.28);
   cursor: pointer;
   user-select: none;
@@ -352,7 +337,70 @@
 }
 
 .cg-board-row-subtask {
-  padding-left: 32px;
+  padding-left: 12px;
+}
+
+/* O recuo da subtarefa acontece dentro da coluna do nome. */
+.cg-board-row-subtask .cg-board-row-name-cell {
+  padding-left: 18px;
+}
+
+/* Número da atividade: a posição na ordem atual. */
+.cg-board-row-number {
+  padding-right: 8px;
+  color: var(--cg-text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* Coluna "Após": as predecessoras da atividade, centralizadas. */
+.cg-board-row-after {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  padding-left: 12px;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 11px;
+  /* Divisor: separa a faixa do nome da faixa das predecessoras. */
+  border-left: 1px solid rgba(29, 93, 142, 0.5);
+}
+
+/* Cada predecessora vira uma etiqueta em pílula. */
+.cg-after-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: rgba(125, 150, 175, 0.3);
+  color: #cfdcea;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.cg-after-chip-before {
+  background: #f2a33c;
+  color: #2a1a05;
+}
+
+.cg-after-chip-after {
+  background: #3ec98a;
+  color: #052a1c;
+}
+
+.cg-board-row-name-cell {
+  display: flex;
+  align-items: center;
+  min-width: 0;
 }
 
 .cg-board-row-name {
@@ -560,34 +608,17 @@
   opacity: 0.7;
 }
 
-.cg-elbow {
+/* Linhas de dependência: só segmentos retos, com a seta na sucessora. */
+.cg-link-line {
   fill: none;
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
-.cg-link-handle {
-  cursor: pointer;
-  /* O clique é tratado pela área maior (.cg-link-hit); o ponto visível não intercepta. */
-  pointer-events: none;
-  transform-box: fill-box;
-  transform-origin: center;
-  transition: transform 0.12s ease;
-}
-
-/* Área de clique do ponto que desfaz a dependência (invisível, maior que o ponto). */
-.cg-link-hit {
-  fill: transparent;
-  cursor: pointer;
-  /* Garante que a área receba o clique mesmo com o preenchimento transparente. */
-  pointer-events: all;
-}
-
-/* Ao passar o mouse, o ponto cresce e sinaliza a exclusão. */
-.cg-link-group:hover .cg-link-handle {
-  transform: scale(1.8);
-  fill: #f5636d;
+/* A sucessora começa antes da predecessora: linha tracejada. */
+.cg-link-line-conflict {
+  stroke-dasharray: 6 4;
 }
 
 .cg-bar-handle {
@@ -595,14 +626,51 @@
   cursor: ew-resize;
 }
 
-.cg-link-create {
-  cursor: crosshair;
-  opacity: 0.55;
-  pointer-events: auto;
+/* Aviso de conflito, desenhado sobre a linha tracejada. */
+.cg-link-warning {
+  pointer-events: none;
 }
 
-.cg-bar-group:hover .cg-link-create {
-  opacity: 1;
+/* Legenda das dependências (rodapé do quadro). */
+.cg-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--cg-grid);
+  background: var(--cg-surface);
+  color: var(--cg-text-muted);
+  font-size: 11px;
+}
+
+.cg-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cg-legend-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.cg-legend-dot-before {
+  background: #f2a33c;
+}
+
+.cg-legend-dot-after {
+  background: #3ec98a;
+}
+
+.cg-legend-line {
+  width: 20px;
+  border-top: 2px solid #8fb4d8;
+}
+
+.cg-legend-line-dashed {
+  border-top-style: dashed;
 }
 
 
@@ -1593,5 +1661,244 @@
 
   .prc-head-title {
     font-size: 20px;
+  }
+}
+
+/* =============================================================================
+ * Campo "Depende de" (prancheta): autocompletar com seleção múltipla.
+ * ============================================================================= */
+.prc-dep {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.prc-dep-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid #b9c0d0;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.prc-dep-control:focus-within {
+  border-color: #1d4ed8;
+}
+
+.prc-dep-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 4px 4px 8px;
+  border-radius: 8px;
+  background: #e8effb;
+  color: #17233f;
+  font-size: 13px;
+}
+
+.prc-dep-chip-number {
+  font-weight: 700;
+  color: #1d4ed8;
+}
+
+.prc-dep-chip-name {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.prc-dep-chip-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #525c70;
+  cursor: pointer;
+}
+
+.prc-dep-chip-remove:hover {
+  background: #dbe4f5;
+  color: #17233f;
+}
+
+.prc-dep-chip-remove svg {
+  width: 12px;
+  height: 12px;
+}
+
+.prc-dep-input {
+  flex: 1 1 120px;
+  min-width: 110px;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  color: #17233f;
+  font-family: inherit;
+  font-size: 15px;
+  outline: none;
+}
+
+.prc-dep-popup {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid #b9c0d0;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.18);
+}
+
+.prc-dep-group {
+  margin: 6px 0 2px;
+  padding: 0 8px;
+  color: #525c70;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.prc-dep-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #17233f;
+  font-family: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.prc-dep-option:hover,
+.prc-dep-option-active {
+  background: #eef3fd;
+}
+
+.prc-dep-option-number {
+  min-width: 22px;
+  font-weight: 700;
+  color: #1d4ed8;
+}
+
+.prc-dep-option-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.prc-dep-empty {
+  padding: 10px;
+  color: #525c70;
+  font-size: 13px;
+}
+
+/* Aviso de conflito de datas (não bloqueia o salvamento). */
+.prc-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid #e6c07a;
+  border-radius: 10px;
+  background: #fdf6e6;
+  color: #6b4a05;
+  font-size: 13px;
+}
+
+.prc-warning-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin-top: 2px;
+}
+
+.prc-warning-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.prc-warning-title {
+  font-weight: 700;
+}
+
+.prc-warning-list {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.prc-btn-small {
+  align-self: flex-start;
+  height: 32px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+/* Posição no grupo: o número pisca quando a posição muda. */
+.prc-position {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.prc-position-value {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 10px;
+  background: #e8effb;
+  color: #1d4ed8;
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  animation: prc-position-flash 0.8s ease;
+}
+
+.prc-position-total {
+  color: #525c70;
+  font-size: 13px;
+}
+
+/* O piscar chama atenção para a mudança de posição. */
+@keyframes prc-position-flash {
+  0% {
+    transform: scale(0.82);
+    background: #fde68a;
+    color: #92400e;
+  }
+  55% {
+    transform: scale(1.1);
+    background: #fde68a;
+    color: #92400e;
+  }
+  100% {
+    transform: scale(1);
+    background: #e8effb;
+    color: #1d4ed8;
   }
 }
