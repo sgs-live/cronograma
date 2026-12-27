@@ -425,3 +425,35 @@ Registro cronológico das decisões, entregas, commits, migrações e verificaç
 - O duplo clique no nome da coluna e o `Enter` no nome seguem abrindo a folha de caderno.
 
 **Verificação:** `npm run check` (lint + build + 30 grupos de teste de domínio) passa. Conferido no navegador com o quadro montado numa página temporária: clique único no chip selecionou a atividade e não abriu nada (“(nada)” no registro de eventos); duplo clique no chip abriu a folha de caderno e manteve a seleção; segundo clique depois de uma pausa desmarcou sem abrir nada. A página de conferência temporária foi removida depois.
+
+### Ajuste — estado dos botões da grade legível de primeira
+
+**Problema levantado pelo usuário:** o conjunto “Grade” não mostrava de forma intuitiva o que estava ligado. Com tudo ligado, os três botões apareciam como ícones claros sobre o cartão — sem nenhum destaque — e esse conjunto era lido como “tudo desativado”.
+
+**Causa:** o botão ligado usava a variante `secondary` (fundo `#1b3e60`) sobre o cartão (`#163754`): a diferença era quase imperceptível, então ligado e desligado tinham a mesma aparência.
+
+**Correção:** em `GridControls`, o botão **ligado** passou a usar a cor de destaque do aplicativo (`variant="default"` — fundo `#3e9bd4` com o ícone escuro) e o **desligado** ficou com o botão liso (só o contorno) e o ícone apagado (`text-muted-foreground`). Assim, o estado liso da imagem passou a significar **desligado**, e o preenchido significa **ligado** — um estado por botão, visível de longe. As dicas (`title`) agora dizem o que cada botão representa: linhas horizontais (uma por atividade), linhas verticais (separadores de mês) e linhas das semanas (divisórias dentro do mês).
+
+**Verificação:** `npm run check` (lint + build + 30 grupos de teste de domínio) passa. Conferido no navegador com o quadro montado numa página temporária: no padrão (vertical ligada), só o botão das verticais aparece preenchido; com tudo desligado, os três ficam lisos e o das semanas desabilitado (opacidade 0,5), sem nenhuma linha no gráfico além da linha do dia; com tudo ligado, os três ficam preenchidos e o desenho traz 5 linhas de mês, 15 de semana e 3 horizontais. A página de conferência temporária foi removida depois.
+
+### Ajuste — botão para a linha do dia atual
+
+**Problema levantado pelo usuário:** acrescentar um ícone/botão no conjunto “Grade” para controlar a exibição da linha do dia atual, **desmarcada por padrão**.
+
+**Correção:**
+- `GridControls`: quarto botão do conjunto, com o ícone do sol (`Sun`), no fim da fila (a linha do dia é independente das outras três). Mesmo linguagem visual dos demais: preenchido quando ligada, liso quando desligada, com `aria-pressed` e a dica “Mostrar/Ocultar a linha do dia atual”.
+- `SchedulePage`: estado `showTodayLine`, **ligado = false** por padrão.
+- `TimelineBoard`: nova prop `showTodayLine`; a marca tracejada do dia (`cg-today-line`) só é desenhada quando ela está ligada. Antes ela aparecia sempre, junto com as demais linhas do canvas.
+
+**Verificação:** `npm run check` (lint + build + 30 grupos de teste de domínio) passa. Conferido no navegador com o quadro montado numa página temporária: no padrão, nenhuma linha do dia no desenho (só as 5 de mês) e o botão do sol liso; ao clicar, a linha tracejada aparece (traço âmbar `#f4bc4f`) e o botão fica preenchido. A página de conferência temporária foi removida depois.
+
+### Ajuste — o controle de grade vira um conjunto de botões
+
+**Problema levantado pelo usuário:** o botão “Grade” (ao lado do controle de tela cheia) ligava e desligava todas as linhas de uma vez. “Grade” passou a ser o **nome de um conjunto de botões**, como “Tela cheia”, com uma divisória separando os dois conjuntos; os botões ficaram **só de ícones**, e passaram a ser três: **linhas horizontais**, **linhas verticais** e **semanas**. As semanas acompanham as verticais: com as verticais desligadas, só as linhas de separação dos meses aparecem, o botão das semanas fica desabilitado e, ao desligar as verticais, as semanas se desligam junto. Por padrão: horizontais desligadas, vertical ligada e semanas desligadas.
+
+**Correção:**
+- `src/features/schedules/components/GridControls.tsx` (novo): o conjunto “Grade” — rótulo + três botões de ícone (`Rows3`, `Columns3`, `CalendarDays`), com `aria-pressed` e o estado no estilo (ligado = `secondary`, desligado = `outline`). A regra das semanas mora aqui: sem as linhas verticais o botão das semanas é **desabilitado**, e desligar as verticais desliga as semanas.
+- `SchedulePage`: o estado `showGrid` virou três estados — `showRowLines` (horizontal, **desligado** por padrão), `showColumnLines` (vertical, **ligado**) e `showWeekLines` (semanas, **desligado**) — e o botão “Grade” foi trocado pelo componente, depois de uma divisória (`h-6 w-px bg-border`) que separa o conjunto do controle de tela cheia.
+- `TimelineBoard`: a prop `showGrid` virou três (`showRowLines`, `showColumnLines`, `showWeekLines`). As linhas verticais de mês dependem das verticais, as divisórias das semanas dependem das verticais **e** das semanas, e as linhas horizontais das atividades dependem das horizontais (a linha branca da atividade selecionada continua sempre).
+
+**Verificação:** `npm run check` (lint + build + 30 grupos de teste de domínio) passa. Conferido no navegador com o quadro montado numa página temporária: no estado padrão, 5 linhas de mês, 0 linhas de semana e 0 linhas horizontais de atividade (com a linha do dia de hoje intacta); ao ligar as semanas, 15 linhas de semana; ao desligar as verticais, 0 linhas de mês e de semana e o botão das semanas desabilitado; ao ligar as horizontais, 3 linhas de atividade; ao religar as verticais, o botão das semanas voltou a ficar habilitado (e desligado). A página de conferência temporária foi removida depois.

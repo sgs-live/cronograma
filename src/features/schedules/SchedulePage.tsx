@@ -33,6 +33,7 @@ import { useAuth } from '@/features/auth/auth-context'
 import { FullScreenLoader } from '@/components/layout/FullScreenLoader'
 import { useHeaderSlots } from '@/components/layout/header-slots'
 import { TimelineBoard } from '@/features/gantt/board/TimelineBoard'
+import { GridControls } from '@/features/schedules/components/GridControls'
 import { useChartFullscreen } from '@/features/gantt/useChartFullscreen'
 import { cn } from '@/lib/utils'
 import { TASK_PALETTE } from '@/domain/colors'
@@ -125,8 +126,16 @@ export function SchedulePage() {
   const [collapseChoice, setCollapseChoice] = useState<{ projectId: string; ids: Set<string> } | null>(null)
   // Pontos de dependência sobre as barras: ficam ocultos até serem solicitados.
   const [showLinkHandles, setShowLinkHandles] = useState(false)
-  // Linhas de grade do canvas do grafico.
-  const [showGrid, setShowGrid] = useState(true)
+  // Linhas de grade do canvas do grafico, separadas em tres grupos: as
+  // horizontais (a linha de cada atividade), as verticais (os separadores
+  // de mes) e as semanas (as divisorias dentro do mes). As semanas so
+  // existem com as verticais ligadas.
+  const [showRowLines, setShowRowLines] = useState(false)
+  const [showColumnLines, setShowColumnLines] = useState(true)
+  const [showWeekLines, setShowWeekLines] = useState(false)
+  // A linha do dia atual e uma marca a parte: nao faz parte da grade e
+  // por padrao fica escondida.
+  const [showTodayLine, setShowTodayLine] = useState(false)
 
   const [actionError, setActionError] = useState<string | null>(null)
   const [taskDialog, setTaskDialog] = useState<TaskDialogState | null>(null)
@@ -799,16 +808,18 @@ export function SchedulePage() {
             >
               <ZoomIn aria-hidden="true" />
             </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              aria-pressed={showGrid}
-              title={showGrid ? 'Ocultar as linhas de grade' : 'Mostrar as linhas de grade'}
-              className={showGrid ? undefined : 'text-muted-foreground'}
-              onClick={() => setShowGrid((prev) => !prev)}
-            >
-              Grade
-            </Button>
+            {/* Divisoria entre os conjuntos de botoes da barra. */}
+            <div aria-hidden="true" className="mx-1 h-6 w-px shrink-0 bg-border" />
+            <GridControls
+              showRowLines={showRowLines}
+              onRowLinesChange={setShowRowLines}
+              showColumnLines={showColumnLines}
+              onColumnLinesChange={setShowColumnLines}
+              showWeekLines={showWeekLines}
+              onWeekLinesChange={setShowWeekLines}
+              showTodayLine={showTodayLine}
+              onTodayLineChange={setShowTodayLine}
+            />
           </div>
         </div>
 
@@ -820,7 +831,10 @@ export function SchedulePage() {
             collapsedIds={collapsedIds}
             readonly={!canEdit}
             showLinkHandles={showLinkHandles}
-            showGrid={showGrid}
+            showRowLines={showRowLines}
+            showColumnLines={showColumnLines}
+            showWeekLines={showWeekLines}
+            showTodayLine={showTodayLine}
             onSelect={(id) => handleSelectionChange([id])}
             onClearSelection={() => handleSelectionChange([])}
             onSetAllCollapsed={handleSetAllCollapsed}

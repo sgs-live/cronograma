@@ -43,10 +43,16 @@ export interface TimelineBoardProps {
   /** Fecha (ou abre) todas as subtarefas de uma vez. */
   onSetAllCollapsed: (collapsed: boolean) => void
   /**
-   * Desenha as linhas de grade do canvas. Desligadas, sobram apenas a linha
-   * do dia de hoje e a linha branca da atividade selecionada.
+   * Linhas horizontais: a linha que atravessa a faixa de cada atividade.
+   * Desligadas, sobram apenas a linha branca da atividade selecionada.
    */
-  showGrid: boolean
+  showRowLines: boolean
+  /** Linhas verticais: os separadores de mes da linha do tempo. */
+  showColumnLines: boolean
+  /** Divisorias das semanas: valem apenas com as linhas verticais ligadas. */
+  showWeekLines: boolean
+  /** Linha do dia atual: a marca tracejada que atravessa o grafico. */
+  showTodayLine: boolean
   onToggleCollapse: (id: string) => void
   /** Move a atividade no tempo. */
   onMove: (id: string, start: string, end: string) => void
@@ -706,10 +712,10 @@ export function TimelineBoard(props: TimelineBoardProps) {
                 if (dragRef.current) handlePointerUp(event.nativeEvent)
               }}
             >
-              {/* Grade vertical: some quando a grade e desligada (a linha do dia
-                  de hoje permanece). */}
+              {/* Grade vertical: os separadores de mes e as divisorias das
+                  semanas. A linha do dia de hoje permanece sempre. */}
               <g>
-                {props.showGrid
+                {props.showColumnLines
                   ? scale.months.map((month) => (
                       <line
                         key={month.key}
@@ -721,7 +727,7 @@ export function TimelineBoard(props: TimelineBoardProps) {
                       />
                     ))
                   : null}
-                {props.showGrid
+                {props.showColumnLines && props.showWeekLines
                   ? scale.months.map((month) =>
                       [1, 2, 3].map((index) => (
                         <line
@@ -736,7 +742,7 @@ export function TimelineBoard(props: TimelineBoardProps) {
                       )),
                     )
                   : null}
-                {todayX !== null ? (
+                {props.showTodayLine && todayX !== null ? (
                   <line x1={todayX} y1={0} x2={todayX} y2={totalHeight} className="cg-today-line" />
                 ) : null}
               </g>
@@ -745,9 +751,9 @@ export function TimelineBoard(props: TimelineBoardProps) {
               {boxes.map((box) => {
                 const y = box.y + box.height / 2
                 if (!selected.has(box.id)) {
-                  // Com a grade desligada, as linhas horizontais das linhas
-                  // de tarefas e subtarefas somem tambem.
-                  if (!props.showGrid) return null
+                  // Sem as linhas horizontais, as linhas das tarefas e das
+                  // subtarefas somem tambem.
+                  if (!props.showRowLines) return null
                   return (
                     <line
                       key={'line-' + box.id}
