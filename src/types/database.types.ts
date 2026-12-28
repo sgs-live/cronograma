@@ -399,6 +399,7 @@ export type Database = {
           progress: number
           project_id: string
           responsible_name: string | null
+          sector_name: string | null
           start_date: string | null
           updated_at: string
         }
@@ -416,6 +417,7 @@ export type Database = {
           progress?: number
           project_id: string
           responsible_name?: string | null
+          sector_name?: string | null
           start_date?: string | null
           updated_at?: string
         }
@@ -432,6 +434,7 @@ export type Database = {
           progress?: number
           project_id?: string
           responsible_name?: string | null
+          sector_name?: string | null
           start_date?: string | null
           updated_at?: string
         }

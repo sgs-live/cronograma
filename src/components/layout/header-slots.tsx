@@ -10,10 +10,15 @@ import { createContext, useContext, useMemo, useState, type ReactNode } from 're
 export interface HeaderSlots {
   /** Antes do ícone do aplicativo: a seta de voltar. */
   beforeBrand?: ReactNode
-  /** Depois do nome do aplicativo: o nome do cronograma em edição. */
-  afterTitle?: ReactNode
+  /**
+   * No lugar da marca do aplicativo: o nome do cronograma em edição, que
+   * passa a ser o título da linha.
+   */
+  replaceBrand?: ReactNode
   /** Antes do menu do usuário: os dados e as ações do cronograma. */
   beforeUser?: ReactNode
+  /** Sob o nome do usuário: o papel de quem está logado (ex.: "Proprietário"). */
+  underUserName?: ReactNode
 }
 
 interface HeaderSlotsValue {

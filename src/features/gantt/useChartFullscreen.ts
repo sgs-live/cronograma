@@ -3,9 +3,15 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 /**
  * Modo de tela cheia do gráfico.
  *
- * Reproduz a experiência do F11: o elemento do gráfico ocupa a viewport inteira
- * e, quando o navegador permite, a Fullscreen API também esconde os controles
- * do navegador. Se a API for negada, o overlay fixo mantém o efeito visual.
+ * Reproduz a experiência do F11: o gráfico ocupa a viewport inteira (um
+ * overlay fixo sobre o aplicativo) e, quando o navegador permite, a Fullscreen
+ * API também esconde os controles do navegador. Se a API for negada, o overlay
+ * fixo mantém o efeito visual.
+ *
+ * A tela cheia nativa é pedida no documento inteiro, e não no quadro: os
+ * modais são montados no corpo da página e, fora do elemento em tela cheia,
+ * eles deixavam de ser pintados (o modal de detalhes abria por trás do
+ * quadro).
  *
  * O estado visual é a fonte da verdade: sair com Esc (nativo ou do teclado)
  * sempre devolve a tela ao normal.
@@ -16,8 +22,12 @@ export function useChartFullscreen() {
 
   const enter = useCallback(() => {
     setIsFullscreen(true)
-    const element = containerRef.current
-    if (!element || document.fullscreenElement) return
+    // O pedido de tela cheia vai para o DOCUMENTO inteiro, e não para o
+    // quadro: os modais são montados no corpo da página (portal) e, fora do
+    // elemento em tela cheia, eles não são pintados — o modal de detalhes
+    // sumia por trás do quadro em tela cheia.
+    const element = document.documentElement
+    if (document.fullscreenElement) return
     if (typeof element.requestFullscreen !== 'function') return
     // A API exige um gesto do usuário: a chamada acontece no mesmo clique.
     try {

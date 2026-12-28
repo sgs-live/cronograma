@@ -13,6 +13,8 @@ import { TASK_PALETTE, isValidTaskColor } from '@/domain/colors'
 import type { DependencyRow, TaskRow } from '@/types/domain'
 import { formatDateBR, isValidISODate } from '@/lib/dates'
 import { DependencyField } from './DependencyField'
+import { NameChipField } from './NameChipField'
+import { MAX_FIELD_LENGTH, joinNames, splitNames } from '@/domain/labels'
 
 export interface TaskDraft {
   name: string
@@ -25,7 +27,9 @@ export interface TaskDraft {
   parent_id: string | null
   /** Cor da atividade ( hexadecimal). */
   color: string
-  /** Responsável pela atividade (texto livre), exibido na linha da tarefa. */
+  /** Setor da atividade (lista de nomes separados por ponto e vírgula). */
+  sector_name: string | null
+  /** Responsável pela atividade (lista de nomes separados por ponto e vírgula). */
   responsible_name: string | null
   /** Ids das atividades predecessoras (o campo "Depende de"). */
   predecessorIds: string[]
@@ -44,6 +48,10 @@ interface TaskDialogProps {
   dependencies?: DependencyRow[]
   /** Número exibido de cada atividade (ordem atual do quadro). */
   numbers?: Map<string, number>
+  /** Nomes de setor já cadastrados no cronograma (autocompletar). */
+  sectorOptions?: string[]
+  /** Nomes de responsável já cadastrados no cronograma (autocompletar). */
+  responsibleOptions?: string[]
   onSubmit?: (draft: TaskDraft) => void
   /** Reordena a atividade entre os irmãos (usado no modo de edição). */
   onReorder?: (mode: 'up' | 'down') => void
@@ -89,6 +97,8 @@ export function TaskDialog({
   taskId = null,
   dependencies = [],
   numbers,
+  sectorOptions = [],
+  responsibleOptions = [],
   position = null,
   onSubmit,
   onReorder,
@@ -102,7 +112,9 @@ export function TaskDialog({
   const [progress, setProgress] = useState(String(initial.progress))
   const [parentId, setParentId] = useState<string | null>(initial.parent_id ?? null)
   const [color, setColor] = useState<string>(initial.color)
-  const [responsibleName, setResponsibleName] = useState(initial.responsible_name ?? '')
+  // Setor e responsável são listas de etiquetas (chips).
+  const [sectorNames, setSectorNames] = useState<string[]>(() => splitNames(initial.sector_name))
+  const [responsibleNames, setResponsibleNames] = useState<string[]>(() => splitNames(initial.responsible_name))
   const [error, setError] = useState<string | null>(null)
   // Predecessoras escolhidas no campo "Depende de".
   const [selectedPredecessors, setSelectedPredecessors] = useState<string[]>(initial.predecessorIds)
@@ -196,6 +208,13 @@ export function TaskDialog({
       setError('O nome da atividade deve ter no máximo 300 caracteres.')
       return
     }
+    if (
+      joinNames(sectorNames).length > MAX_FIELD_LENGTH ||
+      joinNames(responsibleNames).length > MAX_FIELD_LENGTH
+    ) {
+      setError('Os nomes de setor e responsável são longos demais para o banco.')
+      return
+    }
 
     const finalStart = startDate
     let finalEnd = endDate
@@ -234,9 +253,10 @@ export function TaskDialog({
       is_milestone: isSummary ? false : isMilestone,
       parent_id: parentId,
       color: isValidTaskColor(color) ? color : TASK_PALETTE[0],
-      // O banco exige NULL ou um texto de 1 a 200 caracteres: vazio viola a
+      // O banco exige NULL ou um texto de 1 a 500 caracteres: vazio viola a
       // restrição e derruba o salvamento da atividade e das dependências.
-      responsible_name: responsibleName.trim() || null,
+      sector_name: joinNames(sectorNames) || null,
+      responsible_name: joinNames(responsibleNames) || null,
       // O campo "Depende de" só existe na edição da atividade.
       predecessorIds: mode === 'edit' ? selectedPredecessors : [],
     })
@@ -298,21 +318,27 @@ export function TaskDialog({
                     />
                   </div>
 
-                  <div className="prc-field">
-                    <label className="prc-label" htmlFor="task-responsible">
-                      Responsável
-                    </label>
-                    <input
-                      id="task-responsible"
-                      className="prc-input"
-                      value={responsibleName}
-                      onChange={(event) => setResponsibleName(event.target.value)}
-                      placeholder="Ex.: Ana Souza"
-                      disabled={readOnly}
-                      maxLength={200}
-                      autoComplete="off"
-                    />
-                  </div>
+                  <NameChipField
+                    id="task-sector"
+                    label="Setor"
+                    help={'Área que executa a atividade. Escreva o nome e feche com ";".'}
+                    value={sectorNames}
+                    options={sectorOptions}
+                    onChange={setSectorNames}
+                    disabled={readOnly}
+                    placeholder="Ex.: Engenharia"
+                  />
+
+                  <NameChipField
+                    id="task-responsible"
+                    label="Responsável"
+                    help={'Pessoa responsável pela atividade. Escreva o nome e feche com ";".'}
+                    value={responsibleNames}
+                    options={responsibleOptions}
+                    onChange={setResponsibleNames}
+                    disabled={readOnly}
+                    placeholder="Ex.: Ana Souza"
+                  />
 
                   <div className="prc-field">
                     <label className="prc-label" htmlFor="task-parent">
@@ -361,42 +387,25 @@ export function TaskDialog({
                         <img src={KIT + 'descer.svg'} alt="" width={16} height={16} aria-hidden="true" />
                         Descer
                       </button>
-                      <span className="prc-help">Ordem entre as irmãs</span>
-                    </div>
-                  ) : null}
-
-                  {mode === 'edit' && position ? (
-                    <div className="prc-field">
-                      <span className="prc-label">Posição no grupo</span>
-                      <div className="prc-position">
-                        {/* A chave reinicia a animação a cada mudança de posição. */}
-                        <span key={position.current} className="prc-position-value">
-                          {position.current}
+                      {/* A posição entre as irmãs fica ao lado dos botões de
+                          ordem: é a mesma informação, sem gastar uma linha. */}
+                      {position ? (
+                        <span
+                          className="prc-position-inline"
+                          title="É a posição que define o número exibido no quadro."
+                        >
+                          <span key={position.current} className="prc-position-value">
+                            {position.current}
+                          </span>
+                          <span className="prc-position-total">de {position.total}</span>
                         </span>
-                        <span className="prc-position-total">de {position.total}</span>
-                      </div>
-                      <span className="prc-help">
-                        É a posição que define o número exibido no quadro.
-                      </span>
+                      ) : null}
                     </div>
                   ) : null}
 
-                  <div className="prc-field prc-field-grow">
-                    <label className="prc-label" htmlFor="task-description">
-                      Descrição
-                    </label>
-                    <textarea
-                      id="task-description"
-                      className="prc-textarea"
-                      value={description}
-                      onChange={(event) => setDescription(event.target.value)}
-                      placeholder="Detalhes, entregáveis, observações..."
-                      disabled={readOnly}
-                    />
                   </div>
-                </div>
 
-                {/* Coluna direita: período, progresso e cor */}
+                {/* Coluna direita: período, dependências, progresso e cor */}
                 <div className="prc-col prc-col-right">
                   <div className="prc-field">
                     <span className="prc-label">Período</span>
@@ -499,26 +508,52 @@ export function TaskDialog({
                     </div>
                   </div>
 
-                  <div className="prc-field">
-                    <span className="prc-label">Cor da atividade</span>
-                    <div className="prc-swatches">
-                      {TASK_PALETTE.map((swatch, index) => (
-                        <button
-                          key={swatch}
-                          type="button"
-                          className="prc-swatch"
-                          style={{ backgroundColor: swatch }}
-                          onClick={() => setColor(swatch)}
-                          disabled={readOnly}
-                          aria-label={'Cor ' + (COLOR_NAMES[index] ?? swatch)}
-                          aria-pressed={color === swatch}
-                        />
-                      ))}
+                  {/* Só a atividade de raiz escolhe a cor: a subtarefa usa o tom
+                      claro da cor da atividade, e o seletor não faria nada. */}
+                  {parentId === null ? (
+                    <div className="prc-field">
+                      <span className="prc-label">Cor da atividade</span>
+                      <div className="prc-swatches">
+                        {TASK_PALETTE.map((swatch, index) => (
+                          <button
+                            key={swatch}
+                            type="button"
+                            className="prc-swatch"
+                            style={{ backgroundColor: swatch }}
+                            onClick={() => setColor(swatch)}
+                            disabled={readOnly}
+                            aria-label={'Cor ' + (COLOR_NAMES[index] ?? swatch)}
+                            aria-pressed={color === swatch}
+                          />
+                        ))}
+                      </div>
+                      <span className="prc-help">
+                        A cor pertence à tarefa; as subtarefas usam o tom claro dela.
+                      </span>
                     </div>
-                    <span className="prc-help">
-                      A cor pertence à tarefa; as subtarefas usam o tom claro dela.
-                    </span>
-                  </div>
+                  ) : (
+                    <div className="prc-field">
+                      <span className="prc-label">Cor da atividade</span>
+                      <p className="prc-note">
+                        Esta é uma subtarefa: a cor vem da atividade pai, no tom claro dela.
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                {/* Descrição: faixa de largura total no rodapé do corpo. */}
+                <div className="prc-field prc-field-grow prc-field-full">
+                  <label className="prc-label" htmlFor="task-description">
+                    Descrição
+                  </label>
+                  <textarea
+                    id="task-description"
+                    className="prc-textarea"
+                    value={description}
+                    onChange={(event) => setDescription(event.target.value)}
+                    placeholder="Detalhes, entregáveis, observações..."
+                    disabled={readOnly}
+                  />
                 </div>
               </div>
 

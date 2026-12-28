@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight } from 'lucide-react'
+import { ChevronDown, ChevronRight, FoldVertical, UnfoldVertical } from 'lucide-react'
 import {
   Tooltip,
   TooltipPopup,
@@ -35,6 +35,103 @@ import {
   SELECTED_NODE_COLOR,
 } from '@/domain/colors'
 
+/**
+ * Largura estimada de um texto: o SVG nao mede texto, e o desenho precisa do
+ * tamanho da etiqueta antes de desenha-la. A estimativa e por caractere
+ * (maiusculas e numeros sao mais largos que as minusculas).
+ */
+function estimateTextWidth(text: string, fontSize: number): number {
+  let width = 0
+  for (const char of text) {
+    if (char === ' ') width += fontSize * 0.3
+    else if (char >= 'A' && char <= 'Z') width += fontSize * 0.66
+    else if (char >= '0' && char <= '9') width += fontSize * 0.56
+    else width += fontSize * 0.52
+  }
+  return width
+}
+
+interface SectorChipsProps {
+  /** Nomes dos setores (um por etiqueta). */
+  labels: string[]
+  /** Cor da atividade: as etiquetas seguem a cor da barra. */
+  color: string
+  /** Centro horizontal do grupo de etiquetas. */
+  centerX: number
+  /** Base do grupo (as etiquetas ficam logo acima da barra). */
+  bottom: number
+  /** Teto do grupo (topo da linha): as etiquetas nunca passam daqui. */
+  top: number
+  /** Borda esquerda da area visivel da linha do tempo. */
+  minX: number
+  /** Borda direita da area visivel da linha do tempo. */
+  maxX: number
+}
+
+/**
+ * Etiquetas dos setores sobre a barra da tarefa.
+ *
+ * Sao discretas (fundo e contorno na cor da atividade, em tom apagado) e
+ * ficam centralizadas sobre o chip da tarefa, em vez de encostadas na
+ * ponta dele.
+ */
+function SectorChips({ labels, color, centerX, bottom, top, minX, maxX }: SectorChipsProps) {
+  const fontSize = 10
+  const chipHeight = 15
+  const padding = 6
+  const gap = 4
+  const items = labels.map((name) => ({
+    name,
+    width: Math.max(20, estimateTextWidth(name, fontSize) + padding * 2),
+  }))
+  const total =
+    items.reduce((sum, item) => sum + item.width, 0) + gap * Math.max(0, items.length - 1)
+  const y = Math.max(top, bottom - chipHeight)
+  // As etiquetas ficam sobre a parte visivel da barra: quando a barra sai da
+  // tela (a linha do tempo rola na horizontal), o grupo entra pela borda
+  // visivel em vez de sumir fora dela.
+  const margin = 4
+  let startX = centerX - total / 2
+  if (total <= maxX - minX) {
+    if (startX + total > maxX - margin) startX = maxX - margin - total
+    if (startX < minX + margin) startX = minX + margin
+  } else {
+    startX = minX + margin
+  }
+  // As posicoes sao calculadas antes do desenho (o grupo e centrado no chip).
+  const placed = items.map((item, index) => ({
+    ...item,
+    left: startX + items.slice(0, index).reduce((sum, other) => sum + other.width + gap, 0),
+  }))
+
+  return (
+    <g className="cg-bar-sectors">
+      {placed.map((item) => (
+        <g key={item.name}>
+          <rect
+            x={item.left}
+            y={y}
+            width={item.width}
+            height={chipHeight}
+            rx={chipHeight / 2}
+            fill={withAlpha(color, 0.22)}
+            stroke={withAlpha(color, 0.6)}
+            strokeWidth={1}
+          />
+          <text
+            x={item.left + item.width / 2}
+            y={y + chipHeight / 2 + 3.5}
+            textAnchor="middle"
+            className="cg-bar-sector-text"
+          >
+            {item.name}
+          </text>
+        </g>
+      ))}
+    </g>
+  )
+}
+
 export interface TimelineBoardProps {
   rows: TimelineRow[]
   selectedIds: string[]
@@ -63,6 +160,14 @@ export interface TimelineBoardProps {
   /** Linha do dia atual: a marca tracejada que atravessa o grafico. */
   showTodayLine: boolean
   onToggleCollapse: (id: string) => void
+  /** Expande todas as atividades (botão no cabeçalho da coluna). */
+  onExpandAll?: () => void
+  /** Recolhe todas as atividades (botão no cabeçalho da coluna). */
+  onCollapseAll?: () => void
+  /** Há o que expandir? */
+  canExpandAll?: boolean
+  /** Há o que recolher? */
+  canCollapseAll?: boolean
   /** Move a atividade no tempo. */
   onMove: (id: string, start: string, end: string) => void
   /** Redimensiona o período da atividade. */
@@ -599,10 +704,6 @@ export function TimelineBoard(props: TimelineBoardProps) {
               if (event.target === event.currentTarget) props.onClearSelection()
             }}
           >
-            <div className="cg-board-side-head">
-              <span className="cg-board-side-head-title">{SIDE_HEAD_LABEL}</span>
-              <span className="cg-board-side-head-after">Após</span>
-            </div>
             <TooltipProvider delay={300}>
               <div
                 className="cg-board-side-rows"
@@ -612,6 +713,35 @@ export function TimelineBoard(props: TimelineBoardProps) {
                   if (event.target === event.currentTarget) props.onClearSelection()
                 }}
               >
+                {/* O cabeçalho fica dentro da rolagem (preso no topo) para
+                    compartilhar a barra com as linhas: com a barra fora, o
+                    "Após" do cabeçalho desalinhava das etiquetas. */}
+                <div className="cg-board-side-head">
+                  <div className="cg-board-side-head-main">
+                    <span className="cg-board-side-head-title">{SIDE_HEAD_LABEL}</span>
+                    <div className="cg-board-side-head-tools">
+                      <button
+                        type="button"
+                        aria-label="Expandir todas as subtarefas"
+                        title="Expandir todas as subtarefas"
+                        disabled={!props.canExpandAll}
+                        onClick={() => props.onExpandAll?.()}
+                      >
+                        <UnfoldVertical aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Fechar todas as subtarefas"
+                        title="Fechar todas as subtarefas"
+                        disabled={!props.canCollapseAll}
+                        onClick={() => props.onCollapseAll?.()}
+                      >
+                        <FoldVertical aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                  <span className="cg-board-side-head-after">Após</span>
+                </div>
                 {fittedRows.map((row) => {
                   const isSelected = selected.has(row.id)
                   const role = dependencyView.roles.get(row.id) ?? 'neutral'
@@ -922,13 +1052,19 @@ export function TimelineBoard(props: TimelineBoardProps) {
                   const isGrabbing = drag?.mode === 'move' && drag.taskId === row.id
                   return (
                     <g key={row.id} className="cg-bar-group" opacity={dimmed ? 0.45 : 1}>
-                      {isTask && row.label ? (
-                        // O responsável acompanha a barra (e não o topo da linha):
-                        // com as linhas de altura dinâmica, a distância entre o
-                        // texto e a barra mudaria a cada redimensionamento.
-                        <text x={box.x} y={Math.max(barY - 3, box.y + 10)} className="cg-bar-label">
-                          {row.label}
-                        </text>
+                      {isTask && row.labels.length > 0 ? (
+                        // Os setores acompanham a barra (e não o topo da linha):
+                        // com as linhas de altura dinâmica, a distância entre as
+                        // etiquetas e a barra mudaria a cada redimensionamento.
+                        <SectorChips
+                          labels={row.labels}
+                          color={barColor}
+                          centerX={box.x + barWidth / 2}
+                          bottom={barY - 3}
+                          top={box.y + 1}
+                          minX={scrollPos.left}
+                          maxX={scrollPos.left + viewport.width}
+                        />
                       ) : null}
                       {/* Barra: parte concluída sólida, parte pendente translúcida. */}
                       <rect

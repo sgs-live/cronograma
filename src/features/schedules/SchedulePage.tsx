@@ -1,25 +1,27 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
+  AlignVerticalJustifyCenter,
   ArrowLeft,
+  Building2,
   Check,
   CircleAlert,
   Clock,
   FileText,
   Info,
   Link2,
-  FoldVertical,
   Layers,
   ListPlus,
   LoaderCircle,
+  Maximize2,
+  Minimize2,
   Pencil,
   Plus,
   RefreshCw,
   Share2,
   Trash2,
-  UnfoldVertical,
-  ZoomIn,
-  ZoomOut,
+  User,
+  X,
 } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -60,6 +62,14 @@ import {
   type TaskDeletionMode,
 } from '@/domain/tasks'
 import { formatDateTimeBR, todayISO } from '@/lib/dates'
+import {
+  availableLabelOptions,
+  collectLabelOptions,
+  groupsToExpand,
+  visibleTaskIds,
+  type LabelFilter,
+} from '@/domain/filters'
+import { FilterSelect } from './components/FilterSelect'
 import { listDependencies } from '@/services/dependencies'
 import { getProject, fetchProjectRole, updateProject } from '@/services/projects'
 import { listTasks } from '@/services/tasks'
@@ -143,6 +153,10 @@ export function SchedulePage() {
   // A linha do dia atual e uma marca a parte: nao faz parte da grade e
   // por padrao fica escondida.
   const [showTodayLine, setShowTodayLine] = useState(false)
+  // Filtros de setor e responsável: os nomes marcados definem as atividades
+  // que o quadro mostra.
+  const [sectorFilter, setSectorFilter] = useState<string[]>([])
+  const [responsibleFilter, setResponsibleFilter] = useState<string[]>([])
 
   const [actionError, setActionError] = useState<string | null>(null)
   const [taskDialog, setTaskDialog] = useState<TaskDialogState | null>(null)
@@ -235,43 +249,45 @@ export function SchedulePage() {
           <ArrowLeft className="size-4" aria-hidden="true" />
         </Link>
       ),
-      afterTitle: (
-        <span
-          className="max-w-56 truncate text-sm font-medium text-muted-foreground"
-          title={project.name}
-        >
-          {project.name}
-        </span>
-      ),
-      beforeUser: (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <p className="hidden flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground lg:flex">
-            <span>Proprietário: {project.owner?.display_name ?? '—'}</span>
-            <span aria-hidden="true">·</span>
-            <span>Atualizado em {formatDateTimeBR(lastUpdatedAt)}</span>
-            <span aria-hidden="true">·</span>
+      // O nome do cronograma é o título da linha: a marca do aplicativo
+      // ("Cronograma") fica só nas demais telas.
+      replaceBrand: (
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          <h1
+            className="truncate font-heading text-xl font-bold tracking-tight text-foreground"
+            title={project.name}
+          >
+            {project.name}
+          </h1>
+          <span className="flex items-center gap-2 text-xs text-muted-foreground">
             <SaveIndicator status={autosave.status} />
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => setDescriptionOpen(true)}>
-              <FileText aria-hidden="true" />
-              Descrição
-            </Button>
-            {canEdit ? (
-              <Button variant="outline" size="sm" onClick={() => setProjectDialogOpen(true)}>
-                <Pencil aria-hidden="true" />
-                Editar dados
-              </Button>
-            ) : null}
-            {role === 'owner' ? (
-              <Button variant="outline" size="sm" onClick={() => setShareOpen(true)}>
-                <Share2 aria-hidden="true" />
-                Compartilhar
-              </Button>
-            ) : null}
-          </div>
+            <span aria-hidden="true">·</span>
+            <span className="hidden sm:inline">Atualizado em {formatDateTimeBR(lastUpdatedAt)}</span>
+          </span>
         </div>
       ),
+      beforeUser: (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => setDescriptionOpen(true)}>
+            <FileText aria-hidden="true" />
+            Descrição
+          </Button>
+          {canEdit ? (
+            <Button variant="outline" size="sm" onClick={() => setProjectDialogOpen(true)}>
+              <Pencil aria-hidden="true" />
+              Editar dados
+            </Button>
+          ) : null}
+          {role === 'owner' ? (
+            <Button size="sm" onClick={() => setShareOpen(true)}>
+              <Share2 aria-hidden="true" />
+              Compartilhar
+            </Button>
+          ) : null}
+        </div>
+      ),
+      // O papel fica sob o nome do usuário, no canto direito da linha.
+      underUserName: role === 'owner' ? 'Proprietário' : null,
     })
     return () => setSlots({})
   }, [autosave.status, canEdit, lastUpdatedAt, project, role, setSlots])
@@ -289,14 +305,41 @@ export function SchedulePage() {
     return ids
   }, [tasks])
 
+  // Escolhas dos dois filtros. O setor pertence a atividade (a tarefa de
+  // raiz) e o responsavel a cada subtarefa; marcados os dois, a atividade
+  // precisa atender aos dois.
+  const labelFilter = useMemo<LabelFilter>(
+    () => ({ sectors: sectorFilter, responsibles: responsibleFilter }),
+    [responsibleFilter, sectorFilter],
+  )
+  // Nomes já cadastrados no cronograma (autocompletar do editor).
+  const labelOptions = useMemo(() => collectLabelOptions(tasks), [tasks])
+  // As opções de um filtro são recortadas pela escolha do outro: com um setor
+  // marcado, só ficam os responsáveis que trabalham com ele.
+  const filterOptions = useMemo(() => availableLabelOptions(tasks, labelFilter), [labelFilter, tasks])
+  // Ids das atividades que o filtro deixa passar (null = todas).
+  const filteredTaskIds = useMemo(() => visibleTaskIds(tasks, labelFilter), [labelFilter, tasks])
+
   /**
    * Padrão do quadro: ao entrar, todas as subtarefas vêm fechadas; o usuário
    * abre as que quiser (pela seta da linha ou pelos botões do cabeçalho).
+   *
+   * O filtro de responsável abre os grupos que têm uma subtarefa marcada:
+   * do contrário, a atividade que respondeu ao filtro ficaria escondida
+   * dentro do resumo fechado.
    */
   const collapsedIds = useMemo(() => {
-    if (collapseChoice && collapseChoice.projectId === projectId) return collapseChoice.ids
-    return new Set(parentTaskIds)
-  }, [collapseChoice, projectId, parentTaskIds])
+    const base =
+      collapseChoice && collapseChoice.projectId === projectId
+        ? collapseChoice.ids
+        : new Set(parentTaskIds)
+    if (base.size === 0) return base
+    const expand = groupsToExpand(tasks, labelFilter)
+    if (expand.size === 0) return base
+    const next = new Set(base)
+    for (const id of expand) next.delete(id)
+    return next
+  }, [collapseChoice, labelFilter, parentTaskIds, projectId, tasks])
 
   // Quantas atividades podem ser expandidas ou fechadas de uma vez: os botões
   // da barra só ficam ativos quando há o que expandir ou fechar.
@@ -320,8 +363,8 @@ export function SchedulePage() {
 
   // Linhas da linha do tempo: cada tarefa com as suas subtarefas.
   const boardRows = useMemo(
-    () => buildTimelineRows(tasks, collapsedIds),
-    [tasks, collapsedIds],
+    () => buildTimelineRows(tasks, collapsedIds, filteredTaskIds ?? undefined),
+    [collapsedIds, filteredTaskIds, tasks],
   )
   const selectedTaskIds = useMemo(() => {
     const existing = new Set(tasks.map((task) => task.id))
@@ -343,6 +386,8 @@ export function SchedulePage() {
   // Número das atividades reais: os agrupamentos (tarefas com subtarefas) são
   // pulados, porque são apenas agrupamento.
   const activityNumbers = useMemo(() => buildActivityNumbers(tasks), [tasks])
+  // Número exibido da atividade selecionada (0 = agrupamento, sem número).
+  const selectedNumber = singleSelectedId ? activityNumbers.get(singleSelectedId) ?? 0 : 0
   // Atividade cujos detalhes estão abertos.
   const detailsTask = details?.task ?? null
 
@@ -485,6 +530,7 @@ export function SchedulePage() {
         color: draft.color,
         position: nextPosition(current, newParentId),
         is_milestone: draft.is_milestone,
+        sector_name: draft.sector_name,
         responsible_name: draft.responsible_name,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
@@ -532,6 +578,7 @@ export function SchedulePage() {
         is_milestone: hasKids ? false : draft.is_milestone,
         start_date: hasKids ? existing.start_date : draft.start_date,
         end_date: hasKids ? existing.end_date : draft.is_milestone ? draft.start_date : draft.end_date,
+        sector_name: draft.sector_name,
         responsible_name: draft.responsible_name,
       }
       replaceTasks(base.map((task) => (task.id === existing.id ? merged : task)))
@@ -631,6 +678,8 @@ export function SchedulePage() {
           mode="create"
           parentName={parent?.name ?? null}
           tasks={tasks}
+          sectorOptions={labelOptions.sectors}
+          responsibleOptions={labelOptions.responsibles}
           initial={{
             name: '',
             description: '',
@@ -640,6 +689,7 @@ export function SchedulePage() {
             is_milestone: false,
             parent_id: taskDialog.parentId,
             color: TASK_PALETTE[0],
+            sector_name: '',
             responsible_name: '',
             predecessorIds: [],
           }}
@@ -660,6 +710,8 @@ export function SchedulePage() {
             taskHasChildren={hasKids}
             tasks={tasks}
             dependencies={dependencies}
+            sectorOptions={labelOptions.sectors}
+            responsibleOptions={labelOptions.responsibles}
             numbers={activityNumbers}
             position={siblingPosition(tasks, task.id)}
             taskId={task.id}
@@ -672,6 +724,7 @@ export function SchedulePage() {
               is_milestone: task.is_milestone,
               parent_id: task.parent_id ?? null,
               color: task.color ?? TASK_PALETTE[0],
+              sector_name: task.sector_name ?? '',
               responsible_name: task.responsible_name ?? '',
               predecessorIds: dependencies
                 .filter((dep) => dep.successor_id === task.id)
@@ -742,26 +795,7 @@ export function SchedulePage() {
           <div className="flex flex-wrap items-center gap-1.5">
             {canEdit ? (
               <>
-                <Button
-                  size="icon-sm"
-                  variant="outline"
-                  aria-label="Expandir todas as subtarefas"
-                  title="Expandir todas as subtarefas"
-                  disabled={!canExpandAll}
-                  onClick={() => handleSetAllCollapsed(false)}
-                >
-                  <UnfoldVertical aria-hidden="true" />
-                </Button>
-                <Button
-                  size="icon-sm"
-                  variant="outline"
-                  aria-label="Fechar todas as subtarefas"
-                  title="Fechar todas as subtarefas"
-                  disabled={!canCollapseAll}
-                  onClick={() => handleSetAllCollapsed(true)}
-                >
-                  <FoldVertical aria-hidden="true" />
-                </Button>
+                {/* Criar */}
                 <Button size="sm" onClick={() => openCreateTask(null)}>
                   <Plus aria-hidden="true" />
                   Nova atividade
@@ -782,30 +816,56 @@ export function SchedulePage() {
                   onClick={() => singleSelectedTask && openCreateTask(singleSelectedTask.id)}
                 >
                   <ListPlus aria-hidden="true" />
-                  Subtarefa
+                  <span className="hidden sm:inline">Subtarefa</span>
                 </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={!singleSelectedTask}
-                  onClick={() => singleSelectedTask && setTaskDialog({ mode: 'edit', taskId: singleSelectedTask.id })}
-                >
-                  <Pencil aria-hidden="true" />
-                  Editar
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={selectedTaskIds.length === 0}
-                  className="text-destructive hover:text-destructive"
-                  onClick={() => {
-                    setDeleteMode('promote')
-                    setDeleteConfirm(selectedTaskIds)
-                  }}
-                >
-                  <Trash2 aria-hidden="true" />
-                  Excluir
-                </Button>
+                <div aria-hidden="true" className="mx-1 h-6 w-px shrink-0 bg-border" />
+                {/* A seleção: número, nome e as ações da atividade escolhida. */}
+                <div className="flex items-center gap-1.5 rounded-lg border border-border/60 bg-muted/30 px-1.5 py-1">
+                  {singleSelectedTask ? (
+                    <>
+                      {selectedNumber ? (
+                        <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-amber-400 text-[0.7rem] font-bold leading-none text-amber-950">
+                          {selectedNumber}
+                        </span>
+                      ) : null}
+                      <span
+                        className="max-w-40 truncate text-sm font-medium"
+                        title={singleSelectedTask.name}
+                      >
+                        {singleSelectedTask.name}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="px-1 text-sm text-muted-foreground">
+                      Nenhuma atividade selecionada
+                    </span>
+                  )}
+                  <div aria-hidden="true" className="mx-0.5 h-5 w-px shrink-0 bg-border" />
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={!singleSelectedTask}
+                    title="Editar a atividade selecionada"
+                    onClick={() => singleSelectedTask && setTaskDialog({ mode: 'edit', taskId: singleSelectedTask.id })}
+                  >
+                    <Pencil aria-hidden="true" />
+                    <span className="hidden sm:inline">Editar</span>
+                  </Button>
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    disabled={selectedTaskIds.length === 0}
+                    className="text-destructive hover:text-destructive"
+                    title="Excluir a atividade selecionada"
+                    aria-label="Excluir a atividade selecionada"
+                    onClick={() => {
+                      setDeleteMode('promote')
+                      setDeleteConfirm(selectedTaskIds)
+                    }}
+                  >
+                    <Trash2 aria-hidden="true" />
+                  </Button>
+                </div>
               </>
             ) : (
               <Button
@@ -818,18 +878,58 @@ export function SchedulePage() {
                 Detalhes
               </Button>
             )}
-            {/* Linhas de dependência: disponíveis também para quem só lê. */}
+            <div aria-hidden="true" className="mx-1 h-6 w-px shrink-0 bg-border" />
+            {/* Filtrar */}
+            <span className="hidden text-xs text-muted-foreground xl:inline">Filtrar</span>
+            <FilterSelect
+              label="Setor"
+              icon={<Building2 aria-hidden="true" />}
+              options={filterOptions.sectors}
+              selected={sectorFilter}
+              onChange={setSectorFilter}
+            />
+            <FilterSelect
+              label="Responsável"
+              icon={<User aria-hidden="true" />}
+              options={filterOptions.responsibles}
+              selected={responsibleFilter}
+              onChange={setResponsibleFilter}
+            />
+            {sectorFilter.length + responsibleFilter.length > 0 ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                title="Limpar os filtros de setor e responsável"
+                onClick={() => {
+                  setSectorFilter([])
+                  setResponsibleFilter([])
+                }}
+              >
+                <X aria-hidden="true" />
+                <span className="hidden sm:inline">Limpar filtros</span>
+              </Button>
+            ) : null}
+          </div>
+
+          {/* Visualizar */}
+          <div className="flex items-center gap-1.5">
             <Button
               size="sm"
               variant={showDependencies ? 'secondary' : 'outline'}
               aria-pressed={showDependencies}
               title={
-                showDependencies ? 'Ocultar as linhas de dependência' : 'Mostrar as linhas de dependência'
+                showDependencies ? 'Ocultar as linhas de dependência' : 'Mostrar as dependências da atividade selecionada'
               }
-              onClick={() => setShowDependencies((prev) => !prev)}
+              onClick={() => {
+                const next = !showDependencies
+                setShowDependencies(next)
+                // "Mostrar todas" só existe com "Dependências" ligado:
+                // desligar as dependências desliga as duas.
+                if (!next) setShowAllDependencies(false)
+              }}
             >
               <Link2 aria-hidden="true" />
-              Dependências
+              <span className="hidden sm:inline">Dependências</span>
             </Button>
             {showDependencies ? (
               <Button
@@ -844,32 +944,20 @@ export function SchedulePage() {
                 onClick={() => setShowAllDependencies((prev) => !prev)}
               >
                 <Layers aria-hidden="true" />
-                Mostrar todas
+                <span className="hidden sm:inline">Mostrar todas</span>
               </Button>
             ) : null}
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <span className="mr-1 hidden text-xs text-muted-foreground sm:inline">
-              {isFullscreen ? 'Sair da tela cheia' : 'Tela cheia'}
-            </span>
             <Button
-              size="icon-sm"
-              variant="outline"
-              title="Voltar ao normal (sair da tela cheia)"
-              aria-label="Voltar ao normal"
-              onClick={exitFullscreen}
+              size="sm"
+              variant={showTodayLine ? 'secondary' : 'outline'}
+              aria-pressed={showTodayLine}
+              title={
+                showTodayLine ? 'Ocultar a linha do dia atual' : 'Mostrar a linha do dia atual'
+              }
+              onClick={() => setShowTodayLine((prev) => !prev)}
             >
-              <ZoomOut aria-hidden="true" />
-            </Button>
-            <Button
-              size="icon-sm"
-              variant="outline"
-              title="Tela cheia do gráfico (como F11)"
-              aria-label="Tela cheia do gráfico"
-              onClick={enterFullscreen}
-            >
-              <ZoomIn aria-hidden="true" />
+              <AlignVerticalJustifyCenter aria-hidden="true" />
+              <span className="hidden sm:inline">Hoje</span>
             </Button>
             {/* Divisoria entre os conjuntos de botoes da barra. */}
             <div aria-hidden="true" className="mx-1 h-6 w-px shrink-0 bg-border" />
@@ -880,9 +968,18 @@ export function SchedulePage() {
               onColumnLinesChange={setShowColumnLines}
               showWeekLines={showWeekLines}
               onWeekLinesChange={setShowWeekLines}
-              showTodayLine={showTodayLine}
-              onTodayLineChange={setShowTodayLine}
             />
+            <div aria-hidden="true" className="mx-1 h-6 w-px shrink-0 bg-border" />
+            {/* Tela cheia: um botão só, que entra e sai. */}
+            <Button
+              size="icon-sm"
+              variant="outline"
+              title={isFullscreen ? 'Sair da tela cheia' : 'Tela cheia do gráfico (como F11)'}
+              aria-label={isFullscreen ? 'Sair da tela cheia' : 'Tela cheia do gráfico'}
+              onClick={() => (isFullscreen ? exitFullscreen() : enterFullscreen())}
+            >
+              {isFullscreen ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
+            </Button>
           </div>
         </div>
 
@@ -903,16 +1000,22 @@ export function SchedulePage() {
             onSelect={(id) => handleSelectionChange([id])}
             onClearSelection={() => handleSelectionChange([])}
             onToggleCollapse={handleToggleCollapse}
+            onExpandAll={() => handleSetAllCollapsed(false)}
+            onCollapseAll={() => handleSetAllCollapsed(true)}
+            canExpandAll={canExpandAll}
+            canCollapseAll={canCollapseAll}
             onMove={handleMove}
             onResize={handleResize}
             onOpenDetails={openDetails}
           />
-          {tasks.length === 0 ? (
+          {tasks.length === 0 || (filteredTaskIds !== null && boardRows.length === 0) ? (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-background/70 p-6">
               <p className="max-w-sm text-center text-sm text-muted-foreground">
-                {canEdit
-                  ? 'Nenhuma atividade ainda. Use “Nova atividade” para começar ou crie um marco.'
-                  : 'Este cronograma ainda não possui atividades.'}
+                {tasks.length === 0
+                  ? canEdit
+                    ? 'Nenhuma atividade ainda. Use “Nova atividade” para começar ou crie um marco.'
+                    : 'Este cronograma ainda não possui atividades.'
+                  : 'Nenhuma atividade corresponde ao filtro. Ajuste os filtros de setor e responsável.'}
               </p>
             </div>
           ) : null}

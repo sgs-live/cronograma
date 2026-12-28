@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { executionStatus } from '@/domain/taskStatus'
+import { displayNames } from '@/domain/labels'
 import { createAnnotation, deleteAnnotation, listAnnotations, updateAnnotation } from '@/services/annotations'
 import type { AnnotationWithAuthor, TaskRow } from '@/types/domain'
 
@@ -29,6 +30,14 @@ function UserIcon({ className }: { className?: string }) {
     <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
       <circle cx="12" cy="7.2" r="4.6" />
       <path d="M12 13.4c-5.2 0-9 2.7-9 6.2v1.1c0 .9.7 1.6 1.6 1.6h14.8c.9 0 1.6-.7 1.6-1.6v-1.1c0-3.5-3.8-6.2-9-6.2Z" />
+    </svg>
+  )
+}
+
+function BuildingIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
+      <path d="M4 21V6.5a1.5 1.5 0 0 1 1.5-1.5h6A1.5 1.5 0 0 1 13 6.5V21h1.5V3.5A1.5 1.5 0 0 1 16 2h2.5A1.5 1.5 0 0 1 20 3.5V21h-2v-3h-4v3H4Zm3.5-6h3v-3h-3v3Zm0-5.5h3V6h-3v3.5ZM15 13h3v-3h-3v3Zm0-5.5h3V4.5h-3V7.5ZM4 21h16v1.5H4V21Z" />
     </svg>
   )
 }
@@ -320,10 +329,18 @@ export function TaskDetailsModal({
             </div>
             <span className="tdm-fact-sep" aria-hidden="true" />
             <div className="tdm-fact">
+              <BuildingIcon className="tdm-svg-building" />
+              <div>
+                <span className="tdm-fact-label">Setor</span>
+                <strong className="tdm-fact-value">{displayNames(task.sector_name) || '—'}</strong>
+              </div>
+            </div>
+            <span className="tdm-fact-sep" aria-hidden="true" />
+            <div className="tdm-fact">
               <UserIcon className="tdm-svg-user" />
               <div>
                 <span className="tdm-fact-label">Responsável</span>
-                <strong className="tdm-fact-value">{task.responsible_name?.trim() || '—'}</strong>
+                <strong className="tdm-fact-value">{displayNames(task.responsible_name) || '—'}</strong>
               </div>
             </div>
             <span className={'tdm-status ' + status.className}>

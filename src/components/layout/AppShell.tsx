@@ -72,14 +72,14 @@ function AppShellFrame() {
         >
           {slots.beforeBrand}
 
-          <Link to="/" className="flex items-center gap-2.5 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-            <BrandMark className="size-8" />
-            <span className="font-heading text-sm font-semibold tracking-tight">Cronograma</span>
-          </Link>
-
-          {slots.afterTitle ? (
-            <div className="flex min-w-0 items-center border-l border-border/60 pl-3">{slots.afterTitle}</div>
-          ) : null}
+          {slots.replaceBrand ? (
+            <div className="flex min-w-0 items-center">{slots.replaceBrand}</div>
+          ) : (
+            <Link to="/" className="flex items-center gap-2.5 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+              <BrandMark className="size-8" />
+              <span className="font-heading text-sm font-semibold tracking-tight">Cronograma</span>
+            </Link>
+          )}
 
           <div className="flex-1" />
 
@@ -93,7 +93,12 @@ function AppShellFrame() {
               >
                 {getInitials(displayName)}
               </span>
-              <span className="hidden max-w-40 truncate text-left font-medium sm:block">{displayName}</span>
+              <span className="hidden min-w-0 flex-col items-start sm:flex">
+                <span className="max-w-40 truncate text-left font-medium leading-tight">{displayName}</span>
+                {slots.underUserName ? (
+                  <span className="text-[0.7rem] leading-tight text-muted-foreground">{slots.underUserName}</span>
+                ) : null}
+              </span>
               <ChevronDown className="size-4 text-muted-foreground" aria-hidden="true" />
               <span className="sr-only">Abrir menu do usuário</span>
             </DropdownMenuTrigger>

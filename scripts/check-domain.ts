@@ -13,7 +13,16 @@ import {
   listPredecessorCandidates,
   wouldCreateDependencyCycle,
 } from '../src/domain/dependencies'
-import { normalizeResponsibleName } from '../src/domain/responsible'
+import { displayNames, joinNames, normalizeNames, splitNames } from '../src/domain/labels'
+import {
+  availableLabelOptions,
+  buildLabelContext,
+  collectLabelOptions,
+  relatedResponsibles,
+  relatedSectors,
+  taskMatchesFilter,
+  visibleTaskIds,
+} from '../src/domain/filters'
 import { executionStatus } from '../src/domain/taskStatus'
 import { addDays, addDaysISO, formatISODate, parseISODate, svarDateToISO, todayISO } from '../src/lib/dates'
 import {
@@ -56,6 +65,7 @@ const baseTask = (over: Partial<TaskRow>): TaskRow => ({
   position: 0,
   is_milestone: false,
   responsible_name: null,
+  sector_name: null,
   created_at: '2026-01-01T00:00:00Z',
   updated_at: '2026-01-01T00:00:00Z',
   ...over,
@@ -464,7 +474,7 @@ const boardTasks: TaskRow[] = [
     end_date: '2026-02-10',
     progress: 100,
     color: '#f4bc4f',
-    responsible_name: 'Bob Johnson',
+    sector_name: 'SGS;STI 1',
     position: 0,
   }),
   baseTask({
@@ -474,6 +484,7 @@ const boardTasks: TaskRow[] = [
     start_date: '2026-01-05',
     end_date: '2026-01-20',
     progress: 60,
+    responsible_name: 'Bob Johnson',
     position: 0,
   }),
   baseTask({
@@ -492,7 +503,7 @@ const boardTasks: TaskRow[] = [
     end_date: '2026-03-15',
     progress: 30,
     color: '#f48e5e',
-    responsible_name: 'Anne Hopkins',
+    sector_name: 'Engenharia',
     position: 1,
   }),
   baseTask({
@@ -513,10 +524,11 @@ check('linha do tempo: a tarefa abre a linha e as subtarefas vêm abaixo', () =>
   assert.equal(rows[0].depth, 0)
   assert.equal(rows[1].kind, 'subtask')
   assert.equal(rows[1].depth, 1)
-  // A tarefa mostra o responsável; a subtarefa não mostra rótulo.
-  assert.equal(rows[0].label, 'Bob Johnson')
-  assert.equal(rows[1].label, null)
-  assert.equal(rows[3].label, 'Anne Hopkins')
+  // A tarefa mostra os setores (uma etiqueta por nome); a subtarefa não
+  // mostra etiqueta nenhuma — o responsável é dela, e não do quadro.
+  assert.deepEqual(rows[0].labels, ['SGS', 'STI 1'])
+  assert.deepEqual(rows[1].labels, [])
+  assert.deepEqual(rows[3].labels, ['Engenharia'])
 })
 
 check('linha do tempo: a tarefa usa a cor saturada e a subtarefa o tom claro', () => {
@@ -684,15 +696,132 @@ check('posição: subir troca com a irmã imediatamente acima e renumera', () =>
   }
 })
 
-// ---------- Responsável ----------
-check('responsável: vazio vira NULL (o banco recusa string vazia)', () => {
-  // O banco aceita NULL ou um texto de 1 a 200 caracteres: string vazia viola
+// ---------- Setor e responsável (etiquetas) ----------
+check('etiquetas: o texto do campo vira lista de nomes', () => {
+  assert.deepEqual(splitNames('Engenharia; Obras'), ['Engenharia', 'Obras'])
+  // A virgula e a heranca das atividades cadastradas antes das etiquetas.
+  assert.deepEqual(splitNames('SGS, SPI, STI 1, Presidência'), ['SGS', 'SPI', 'STI 1', 'Presidência'])
+  assert.deepEqual(splitNames('  Ana ;  Bruno  '), ['Ana', 'Bruno'])
+  // Nome repetido (ignorando caixa e acentos) fica um so.
+  assert.deepEqual(splitNames('Engenharia; engenharia'), ['Engenharia'])
+  assert.deepEqual(splitNames(''), [])
+  assert.deepEqual(splitNames(null), [])
+})
+
+check('etiquetas: normalização compatível com o banco', () => {
+  // O banco aceita NULL ou um texto de 1 a 500 caracteres: string vazia viola
   // a restrição e derruba o salvamento da atividade e das dependências.
-  assert.equal(normalizeResponsibleName(''), null)
-  assert.equal(normalizeResponsibleName('   '), null)
-  assert.equal(normalizeResponsibleName(null), null)
-  assert.equal(normalizeResponsibleName(undefined), null)
-  assert.equal(normalizeResponsibleName('  Bob Johnson '), 'Bob Johnson')
+  assert.equal(normalizeNames(''), null)
+  assert.equal(normalizeNames('   '), null)
+  assert.equal(normalizeNames(null), null)
+  assert.equal(normalizeNames(undefined), null)
+  assert.equal(normalizeNames('  Bob Johnson '), 'Bob Johnson')
+  // As etiquetas voltam para o banco separadas por ponto e virgula.
+  assert.equal(normalizeNames('Ana; Bruno'), 'Ana;Bruno')
+  assert.equal(normalizeNames('SGS, SPI'), 'SGS;SPI')
+  assert.equal(joinNames(['Ana', 'Bruno']), 'Ana;Bruno')
+  assert.equal(displayNames('Ana; Bruno'), 'Ana, Bruno')
+})
+
+// ---------- Filtros de setor e responsável ----------
+const filterTasks: TaskRow[] = [
+  baseTask({ id: 'f1', name: 'Projeto', sector_name: 'Engenharia', responsible_name: 'Ana' }),
+  baseTask({ id: 'f2', name: 'Obra', sector_name: 'Engenharia; Obras', responsible_name: 'Bruno; Carla' }),
+  baseTask({ id: 'f3', name: 'Projeto', sector_name: 'Obras', responsible_name: 'Carla' }),
+  baseTask({ id: 'f4', name: 'Sem filtro' }),
+]
+
+check('filtros: as opções são os nomes cadastrados no cronograma', () => {
+  const options = collectLabelOptions(filterTasks)
+  assert.deepEqual(options.sectors, ['Engenharia', 'Obras'])
+  assert.deepEqual(options.responsibles, ['Ana', 'Bruno', 'Carla'])
+})
+
+check('filtros: cada filtro olha o seu campo e os dois se cortam', () => {
+  assert.equal(taskMatchesFilter(filterTasks[0], { sectors: ['Engenharia'], responsibles: [] }), true)
+  // "Ana" é responsável, nao setor: o filtro de setor nao a alcanca.
+  assert.equal(taskMatchesFilter(filterTasks[0], { sectors: ['Ana'], responsibles: [] }), false)
+  assert.equal(taskMatchesFilter(filterTasks[0], { sectors: [], responsibles: ['Ana'] }), true)
+  // Com os dois marcados, a atividade precisa atender aos dois.
+  assert.equal(taskMatchesFilter(filterTasks[1], { sectors: ['Obras'], responsibles: ['Bruno'] }), true)
+  // Só o responsavel bate: o setor marcado nao esta na atividade.
+  assert.equal(taskMatchesFilter(filterTasks[0], { sectors: ['Obras'], responsibles: ['Ana'] }), false)
+  // Sem marcacao, tudo passa.
+  assert.equal(taskMatchesFilter(filterTasks[3], { sectors: [], responsibles: [] }), true)
+})
+
+check('filtros: as opções de um filtro são recortadas pela escolha do outro', () => {
+  const options = availableLabelOptions(filterTasks, { sectors: ['Obras'], responsibles: [] })
+  // Só ficam os responsaveis que trabalham com o setor escolhido.
+  assert.deepEqual(options.responsibles, ['Bruno', 'Carla'])
+  // Na outra direcao: com o responsavel escolhido, ficam os setores dele.
+  const byResponsible = availableLabelOptions(filterTasks, { sectors: [], responsibles: ['Ana'] })
+  assert.deepEqual(byResponsible.sectors, ['Engenharia'])
+  // Sem escolha no outro filtro, a lista inteira continua.
+  const free = availableLabelOptions(filterTasks, { sectors: [], responsibles: [] })
+  assert.deepEqual(free.sectors, ['Engenharia', 'Obras'])
+  assert.deepEqual(free.responsibles, ['Ana', 'Bruno', 'Carla'])
+})
+
+check('filtros: as atividades visíveis são as que passam pelo filtro', () => {
+  assert.equal(visibleTaskIds(filterTasks, { sectors: [], responsibles: [] }), null)
+  const ids = visibleTaskIds(filterTasks, { sectors: ['Obras'], responsibles: [] })
+  assert.deepEqual([...(ids ?? [])].sort(), ['f2', 'f3'])
+})
+
+// ---------- Filtros por atividade (setor da raiz, responsavel de cada uma) ----------
+const groupTasks: TaskRow[] = [
+  baseTask({ id: 'g1', name: 'Requisitos', sector_name: 'SGS;SPI' }),
+  baseTask({ id: 'g1a', parent_id: 'g1', name: 'Levantar', responsible_name: 'Ana' }),
+  baseTask({ id: 'g1b', parent_id: 'g1', name: 'Documentar', responsible_name: 'Bruno' }),
+  baseTask({ id: 'g2', name: 'Obras', sector_name: 'Obras' }),
+  baseTask({ id: 'g2a', parent_id: 'g2', name: 'Executar', responsible_name: 'Carla' }),
+]
+
+check('filtros: o setor vale para a atividade inteira e o responsável é de cada subtarefa', () => {
+  const ctx = buildLabelContext(groupTasks)
+  // O setor é o da raiz: a subtarefa herda o setor da atividade.
+  assert.equal(taskMatchesFilter(groupTasks[1], { sectors: ['SGS'], responsibles: [] }, ctx), true)
+  assert.equal(taskMatchesFilter(groupTasks[1], { sectors: ['Obras'], responsibles: [] }, ctx), false)
+  // O responsavel é o da propria subtarefa.
+  assert.equal(taskMatchesFilter(groupTasks[1], { sectors: [], responsibles: ['Ana'] }, ctx), true)
+  assert.equal(taskMatchesFilter(groupTasks[2], { sectors: [], responsibles: ['Ana'] }, ctx), false)
+  // Com os dois filtros, a atividade precisa ter o setor escolhido e a
+  // subtarefa o responsavel escolhido.
+  assert.equal(taskMatchesFilter(groupTasks[1], { sectors: ['SGS'], responsibles: ['Ana'] }, ctx), true)
+  assert.equal(taskMatchesFilter(groupTasks[2], { sectors: ['SGS'], responsibles: ['Bruno'] }, ctx), true)
+  assert.equal(taskMatchesFilter(groupTasks[2], { sectors: ['Obras'], responsibles: ['Bruno'] }, ctx), false)
+})
+
+check('filtros: a cascata usa a atividade inteira', () => {
+  // O setor SGS responde por Ana e Bruno (as subtarefas da atividade).
+  const responsibles = relatedResponsibles(groupTasks, ['SGS'])
+  assert.deepEqual([...responsibles].sort(), ['ana', 'bruno'])
+  // O responsavel Ana responde pelos setores da atividade dela (SGS e SPI).
+  assert.deepEqual([...relatedSectors(groupTasks, ['Ana'])].sort(), ['sgs', 'spi'])
+})
+
+check('filtros: os pais entram como contexto da atividade que respondeu', () => {
+  const ids = visibleTaskIds(groupTasks, { sectors: [], responsibles: ['Ana'] })
+  // A subtarefa que respondeu e a raiz da atividade (contexto).
+  assert.deepEqual([...(ids ?? [])].sort(), ['g1', 'g1a'])
+  // Pelo setor, responde a atividade inteira.
+  const porSetor = visibleTaskIds(groupTasks, { sectors: ['SGS'], responsibles: [] })
+  assert.deepEqual([...(porSetor ?? [])].sort(), ['g1', 'g1a', 'g1b'])
+})
+
+check('linha do tempo: o filtro deixa só as atividades marcadas e promove as órfãs', () => {
+  const tree: TaskRow[] = [
+    baseTask({ id: 'p', name: 'Grupo', sector_name: 'Engenharia' }),
+    baseTask({ id: 'c', parent_id: 'p', name: 'Subtarefa', sector_name: 'Obras' }),
+    baseTask({ id: 'o', name: 'Outra', sector_name: 'Jurídico' }),
+  ]
+  const rows = buildTimelineRows(tree, new Set<string>(), new Set(['c']))
+  // A subtarefa fica na raiz: o pai nao passou pelo filtro.
+  assert.deepEqual(rows.map((row) => row.id), ['c'])
+  assert.equal(rows[0].depth, 0)
+  assert.equal(rows[0].kind, 'task')
+  assert.equal(rows[0].hasChildren, false)
 })
 
 // ---------- Status da execução ----------

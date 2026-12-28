@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { sortTasksParentsFirst } from '@/domain/tasks'
-import { normalizeResponsibleName } from '@/domain/responsible'
+import { normalizeNames } from '@/domain/labels'
 import { deleteDependencies, upsertDependencies, type DependencyWrite } from '@/services/dependencies'
 import { deleteTasks, upsertTasks, type TaskWrite } from '@/services/tasks'
 import type { DependencyRow, TaskRow } from '@/types/domain'
@@ -48,7 +48,9 @@ function toTaskWrite(task: TaskRow): TaskWrite {
     position: task.position,
     is_milestone: task.is_milestone,
     // Vazio quebra a restrição do banco (`tasks_responsible_name_check`).
-    responsible_name: normalizeResponsibleName(task.responsible_name),
+    responsible_name: normalizeNames(task.responsible_name),
+    // O mesmo vale para o setor (`tasks_sector_name_check`).
+    sector_name: normalizeNames(task.sector_name),
   }
 }
 

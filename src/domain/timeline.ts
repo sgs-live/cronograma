@@ -1,6 +1,7 @@
 import type { DependencyRow, TaskRow } from '@/types/domain'
 import { computeEffectiveProgress, computeEffectiveRanges, type TaskRange } from '@/domain/tasks'
 import { buildDependencyChain, type ChainRole } from '@/domain/dependencies'
+import { splitNames } from '@/domain/labels'
 import { NEUTRAL_TASK_COLOR } from '@/domain/colors'
 
 /**
@@ -34,8 +35,8 @@ export interface TimelineRow {
   color: string
   /** Cor do grupo (tarefa) a que a linha pertence. */
   groupColor: string
-  /** Texto exibido sobre a barra da tarefa (responsável). */
-  label: string | null
+  /** Etiquetas exibidas sobre a barra da tarefa (os setores). */
+  labels: string[]
   /** Período da barra (YYYY-MM-DD, fim inclusivo). */
   start: string | null
   end: string | null
@@ -154,6 +155,7 @@ export function baseTaskColor(task: TaskRow): string {
 export function buildTimelineRows(
   tasks: TaskRow[],
   collapsedIds: ReadonlySet<string> = new Set<string>(),
+  visibleIds?: ReadonlySet<string>,
 ): TimelineRow[] {
   const ranges = computeEffectiveRanges(tasks)
   // Números das atividades reais (os agrupamentos ficam sem número).
@@ -173,8 +175,28 @@ export function buildTimelineRows(
     list.sort((a, b) => a.position - b.position || a.created_at.localeCompare(b.created_at))
   }
 
-  const roots = childrenOf.get(null) ?? []
   const rows: TimelineRow[] = []
+
+  // Sem filtro, todas as atividades passam. Com filtro, so as marcadas
+  // viram linha: uma atividade cujo pai ficou de fora sobe de nivel para
+  // continuar visivel (o pai Some, a filha permanece).
+  const isVisible = (id: string): boolean => !visibleIds || visibleIds.has(id)
+
+  const visibleChildrenOf = (id: string): TaskRow[] => {
+    const children = childrenOf.get(id) ?? []
+    if (!visibleIds) return children
+    return children.filter((child) => visibleIds.has(child.id))
+  }
+
+  // As atividades de raiz: as que nao tem pai e as que ficaram sem pai
+  // visivel por causa do filtro.
+  const roots: TaskRow[] = []
+  for (const task of tasks) {
+    if (!isVisible(task.id)) continue
+    const parentKey = task.parent_id && byId.has(task.parent_id) ? task.parent_id : null
+    if (parentKey === null || !isVisible(parentKey)) roots.push(task)
+  }
+  roots.sort((a, b) => a.position - b.position || a.created_at.localeCompare(b.created_at))
 
   const visit = (task: TaskRow, depth: number, baseColor: string) => {
     const range = ranges.get(task.id)
@@ -188,16 +210,17 @@ export function buildTimelineRows(
       title: task.name,
       color: isTask ? baseColor : lightenColor(baseColor),
       groupColor: baseColor,
-      label: isTask ? task.responsible_name?.trim() || null : null,
+      // Sobre a barra da tarefa ficam os setores, um por etiqueta.
+      labels: isTask ? splitNames(task.sector_name) : [],
       start: range?.start ?? task.start_date,
       end: range?.end ?? task.end_date,
       progress: progresses.get(task.id) ?? task.progress,
-      hasChildren: (childrenOf.get(task.id)?.length ?? 0) > 0,
+      hasChildren: visibleChildrenOf(task.id).length > 0,
       height: isTask ? TASK_ROW_HEIGHT : SUBTASK_ROW_HEIGHT,
       units: isTask ? 2 : 1,
     })
     if (collapsedIds.has(task.id)) return
-    for (const child of childrenOf.get(task.id) ?? []) {
+    for (const child of visibleChildrenOf(task.id)) {
       visit(child, depth + 1, baseColor)
     }
   }
@@ -208,6 +231,7 @@ export function buildTimelineRows(
 
   return rows
 }
+
 
 /**
  * Ajusta a altura das linhas à altura disponível no gráfico.

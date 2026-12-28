@@ -55,12 +55,13 @@ gantt.compositions 1───N gantt.composition_editors N───1 gantt.profi
 | start_date / end_date | date | datas inclusivas (`YYYY-MM-DD`); `end_date IS NULL OR start_date IS NULL OR end_date ≥ start_date` |
 | progress | smallint not null default 0 | check 0–100 |
 , **obrigatória**); a subtarefa usa o tom claro da tarefa |
-| responsible_name | text | responsável pela atividade (texto livre, `≤ 200`); exibido sobre a barra da tarefa |
+| responsible_name | text | responsável pela atividade (lista de nomes separados por `;`, `≤ 500`); é de cada atividade (a subtarefa tem o seu) |
+| sector_name | text | setor da atividade (lista de nomes separados por `;`, `≤ 500`); pertence à **atividade** (a tarefa de raiz) e é exibido sobre a barra da tarefa |
 | position | integer not null default 0 | ordem entre irmãos |
 | is_milestone | boolean not null default false | marco: `start_date` obrigatória e `end_date` nula ou igual à inicial |
 | created_at / updated_at | timestamptz | `updated_at` via gatilho |
 
-- Restrições: `tasks_project_id_id_key UNIQUE(project_id, id)`, `tasks_parent_not_self_check`, `tasks_dates_check`, `tasks_milestone_check`, `tasks_color_check`, `tasks_responsible_name_check`.
+- Restrições: `tasks_project_id_id_key UNIQUE(project_id, id)`, `tasks_parent_not_self_check`, `tasks_dates_check`, `tasks_milestone_check`, `tasks_color_check`, `tasks_responsible_name_check`, `tasks_sector_name_check`.
 - Índices: `tasks_project_parent_position_idx (project_id, parent_id, position)`, `tasks_parent_id_idx (parent_id)`.
 - Gatilho `tasks_prevent_parent_cycle` (BEFORE INSERT/UPDATE de parent_id/project_id): percorre a cadeia de pais e rejeita `task_parent_cycle`; limite de profundidade 1000 (`task_hierarchy_too_deep`).
 - **Cores**: a cor pertence à tarefa; a subtarefa registra a cor da sua tarefa raiz e é desenhada no tom claro dela, o que agrupa as subtarefas de uma mesma tarefa por cor.
@@ -214,8 +215,10 @@ Contagem por tabela: profiles 2, projects 4, tasks 4, dependencies 4, annotation
 | `20261222000008_gantt_board_views.sql` | Coluna `tasks.responsible_name` (responsável da atividade, texto livre) com check de tamanho; `tasks.color` deixa de ser legada e passa a ser a cor explícita da atividade, com check de formato hexadecimal e limpeza dos valores antigos; `duplicate_project` passa a copiar responsável e cor. |
 | `20261222000009_drop_task_groups.sql` | **Remoção do grupo**: fixa a cor de cada atividade (a tarefa raiz recebe a cor do grupo a que pertencia, as subtarefas recebem a cor da sua raiz), torna `tasks.color` obrigatória, remove as colunas `tasks.group_id` e `tasks.group_name`, remove a tabela `gantt.task_groups` com seus gatilhos e funções, e reescreve `duplicate_project` sem grupos. |
 | `20261223000001_add_annotations.sql` | Tabela `gantt.annotations` (anotações das atividades: autor, texto, data), índice por atividade+data, gatilho de `updated_at`, RLS (4 políticas — leitura por todos os autenticados, criação pelo autor que seja editor do cronograma, edição e exclusão só pelo autor) e privilégios. |
+| `20261227000001_add_task_sector.sql` | Coluna `tasks.sector_name` (setor da atividade, lista de nomes separados por `;`) com check de tamanho; o limite do responsável sobe de 200 para 500 caracteres (os dois campos aceitam várias etiquetas); `duplicate_project` passa a copiar o setor. |
+| `20261227000002_move_responsible_to_sector.sql` | **Correção dos dados**: nas atividades de raiz (`parent_id` nulo), o texto de "Responsável" era, na verdade, o setor — ele passa para `sector_name` e o responsável fica vazio. As subtarefas mantêm o seu responsável. A ordem dos nomes é preservada e o texto passa a usar ponto e vírgula. |
 
-As migrações foram aplicadas pela API de gerenciamento do Supabase (endpoint SQL) dentro de transações (`BEGIN … COMMIT`). O CLI está vinculado ao projeto (`supabase link --project-ref rdkvvigjmowtvhxqlrnp`), mas `supabase db push` não funciona neste projeto compartilhado: o histórico de migrações do banco contém as versões de outros sistemas, que não existem no diretório local, e o CLI aborta com “Remote migration versions not found in local migrations directory”. Procedimento em uso: registrar as versões já aplicadas com `supabase migration repair --status applied <versões>` e aplicar a nova migração pela API de gerenciamento com o token do CLI; ao final, registrar também a nova versão com `supabase migration repair --status applied`. Para um novo ambiente, aplique os arquivos em ordem.
+As migrações foram aplicadas pela API de gerenciamento do Supabase (endpoint SQL) dentro de transações (`BEGIN … COMMIT`). O CLI está vinculado ao projeto (`supabase link --project-ref rdkvvigjmowtvhxqlrnp`), mas `supabase db push` não funciona neste projeto compartilhado: o histórico de migrações do banco contém as versões de outros sistemas, que não existem no diretório local, e o CLI aborta com “Remote migration versions not found in local migrations directory”. Procedimento em uso (ver [OPERACAO_E_PUBLICICAO.md](OPERACAO_E_PUBLICICAO.md)): espelhar o histórico remoto numa área temporária (uma pasta vazia por versão remota) e rodar `supabase db push --workdir <temporário>` — o plano lista só a migração nova. Alternativa: registrar as versões já aplicadas com `supabase migration repair --status applied <versões>` e aplicar a nova migração pela API de gerenciamento com o token do CLI; ao final, registrar também a nova versão com `supabase migration repair --status applied`. Para um novo ambiente, aplique os arquivos em ordem.
 
 
 ## Tipos TypeScript

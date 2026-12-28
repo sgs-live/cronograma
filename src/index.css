@@ -257,6 +257,11 @@
 }
 
 .cg-board-side-head {
+  /* O cabeçalho rola junto com a coluna (preso no topo): dividindo a largura
+     com as linhas, a barra de rolagem não o desalinha do "Após". */
+  position: sticky;
+  top: 0;
+  direction: ltr;
   z-index: 4;
   background: var(--cg-surface-raised);
   height: 56px;
@@ -277,11 +282,26 @@
   white-space: pre-line;
 }
 
+/* Zona do titulo e dos botoes: ocupa a coluna do nome. */
+.cg-board-side-head-main {
+  grid-column: 2;
+  display: flex;
+  align-items: center;
+  /* Folga minima entre o titulo e os botoes. */
+  gap: 24px;
+  min-width: 0;
+  /* Folga minima antes da zona "Após". */
+  padding-right: 24px;
+}
+
 /* O titulo do cabecalho usa outra fonte (Figtree) e fica a esquerda, para
    nao se confundir com o nome das atividades. */
 .cg-board-side-head-title {
-  grid-column: 2;
+  flex: 0 1 auto;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-family: 'Figtree Variable', Figtree, sans-serif;
   font-size: 13px;
   font-weight: 600;
@@ -289,10 +309,52 @@
   color: var(--cg-head);
 }
 
-/* Título da coluna "Após": centrado sobre a coluna dos chips. */
+/* Par de botoes (expandir e recolher) no vao livre do cabecalho. */
+.cg-board-side-head-tools {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  /* O par fica no meio do vao que sobra entre o titulo e a zona "Após". */
+  margin-inline: auto;
+}
+
+.cg-board-side-head-tools button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--cg-text-muted);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.cg-board-side-head-tools button:hover:not(:disabled) {
+  background: rgba(32, 106, 161, 0.45);
+  color: var(--cg-head);
+}
+
+.cg-board-side-head-tools button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.cg-board-side-head-tools svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Título da coluna "Após": centrado exatamente sobre a coluna dos chips
+   (mesma divisoria e mesmo recuo das linhas). */
 .cg-board-side-head-after {
   grid-column: 3;
-  justify-self: center;
+  padding-left: 12px;
+  border-left: 1px solid rgba(29, 93, 142, 0.5);
+  text-align: center;
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.06em;
@@ -573,10 +635,16 @@
   stroke-width: 2;
 }
 
-.cg-bar-label {
+/* Etiquetas de setor sobre a barra da tarefa: discretas e centralizadas.
+   Elas naointerceptam o ponteiro (o arraste da barra passa por cima). */
+.cg-bar-sectors {
+  pointer-events: none;
+}
+
+.cg-bar-sector-text {
   fill: var(--cg-text);
-  font-size: 11px;
-  font-weight: 500;
+  font-size: 10px;
+  font-weight: 600;
 }
 
 /* Linha que atravessa a faixa em cada linha do quadro (tarefa e subtarefa). */
@@ -833,7 +901,8 @@
 }
 
 .tdm-svg-calendar,
-.tdm-svg-user {
+.tdm-svg-user,
+.tdm-svg-building {
   width: 30px;
   height: 30px;
   color: #1d4ed8;
@@ -1293,7 +1362,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: 12px;
   overflow-y: auto;
   outline: none;
 }
@@ -1305,8 +1374,10 @@
   flex-direction: column;
   width: 100%;
   max-width: 1040px;
-  max-height: calc(100dvh - 48px);
-  padding: 40px 18px 18px;
+  /* A prancheta ocupa a altura disponivel: a folha cresce com a descricao
+     e nada sobra para rolagem. */
+  height: calc(100dvh - 24px);
+  padding: 34px 16px 14px;
   background: #31517c;
   border-radius: 22px;
   box-shadow: 0 30px 80px rgba(3, 10, 25, 0.6);
@@ -1334,9 +1405,9 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 20px;
+  gap: 14px;
   min-height: 0;
-  padding: 28px 36px 20px;
+  padding: 20px 32px 14px;
   overflow-y: auto;
   background: #f8f5ed;
   border-radius: 6px;
@@ -1349,7 +1420,7 @@
   display: flex;
   align-items: center;
   gap: 16px;
-  padding-bottom: 16px;
+  padding-bottom: 12px;
   border-bottom: 1px solid #d6d2c6;
 }
 
@@ -1396,20 +1467,28 @@
 .prc-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 40px;
+  /* A primeira linha traz as duas colunas; a segunda, a descricao em
+     largura total, que fica com a altura que sobrar. */
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 16px 32px;
   flex: 1;
   min-height: 0;
+}
+
+/* Campo que ocupa a largura inteira do corpo (a descricao). */
+.prc-field-full {
+  grid-column: 1 / -1;
 }
 
 .prc-col {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 10px;
   min-height: 0;
 }
 
 .prc-col-right {
-  gap: 22px;
+  gap: 12px;
 }
 
 /* Campos */
@@ -1423,6 +1502,8 @@
 .prc-field-grow {
   flex: 1;
   min-height: 0;
+  /* A caixa de descricao nao encosta no rodape. */
+  padding-bottom: 4px;
 }
 
 .prc-label {
@@ -1478,7 +1559,7 @@
 .prc-textarea {
   height: auto;
   flex: 1;
-  min-height: 120px;
+  min-height: 60px;
   padding: 4px 14px;
   line-height: 34px;
   resize: none;
@@ -1514,8 +1595,8 @@
 .prc-swatches {
   display: grid;
   grid-template-columns: repeat(auto-fill, 44px);
-  gap: 14px 18px;
-  padding: 6px 3px;
+  gap: 10px 16px;
+  padding: 4px 3px;
 }
 
 .prc-swatch {
@@ -1625,7 +1706,7 @@
   display: flex;
   justify-content: flex-end;
   gap: 12px;
-  padding-top: 16px;
+  padding-top: 12px;
   border-top: 1px solid #d6d2c6;
 }
 
@@ -1636,6 +1717,8 @@
   }
 
   .prc-clipboard {
+    /* Em uma coluna, a folha cresce com o conteudo e a rolagem fica no popup. */
+    height: auto;
     max-height: calc(100dvh - 24px);
     padding: 34px 12px 12px;
   }
@@ -1646,6 +1729,7 @@
 
   .prc-grid {
     grid-template-columns: 1fr;
+    grid-template-rows: auto auto;
     gap: 24px;
     flex: none;
   }
@@ -1814,6 +1898,152 @@
   font-size: 13px;
 }
 
+/* =============================================================================
+ * Campos "Setor" e "Responsável" (prancheta): etiquetas com autocompletar.
+ * ============================================================================= */
+.prc-tag {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.prc-tag-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid #b9c0d0;
+  border-radius: 10px;
+  background: #fff;
+  cursor: text;
+}
+
+.prc-tag-control:focus-within {
+  border-color: #1d4ed8;
+}
+
+.prc-tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 4px 4px 4px 10px;
+  border-radius: 8px;
+  background: #e8effb;
+  color: #17233f;
+  font-size: 13px;
+}
+
+.prc-tag-chip-name {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.prc-tag-chip-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #525c70;
+  cursor: pointer;
+}
+
+.prc-tag-chip-remove:hover {
+  background: #dbe4f5;
+  color: #17233f;
+}
+
+.prc-tag-chip-remove svg {
+  width: 12px;
+  height: 12px;
+}
+
+.prc-tag-input {
+  flex: 1 1 120px;
+  min-width: 110px;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  color: #17233f;
+  font-family: inherit;
+  font-size: 15px;
+  outline: none;
+}
+
+.prc-tag-popup {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid #b9c0d0;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.18);
+}
+
+.prc-tag-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #17233f;
+  font-family: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.prc-tag-option:hover,
+.prc-tag-option-active {
+  background: #eef3fd;
+}
+
+.prc-tag-option-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.prc-tag-empty {
+  padding: 10px;
+  color: #525c70;
+  font-size: 13px;
+}
+
+.prc-tag-error {
+  color: #b91c1c;
+  font-size: 12px;
+}
+
+/* Aviso curto no lugar do seletor de cor das subtarefas. */
+.prc-note {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px dashed #b9c0d0;
+  border-radius: 10px;
+  background: #fbfaf6;
+  color: #525c70;
+  font-size: 14px;
+}
+
 /* Aviso de conflito de datas (não bloqueia o salvamento). */
 .prc-warning {
   display: flex;
@@ -1854,6 +2084,21 @@
   height: 32px;
   padding: 0 12px;
   font-size: 13px;
+}
+
+/* Posicao entre as irmas, ao lado dos botoes de ordem. */
+.prc-position-inline {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-left: 2px;
+}
+
+.prc-position-inline .prc-position-value {
+  min-width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  font-size: 15px;
 }
 
 /* Posição no grupo: o número pisca quando a posição muda. */

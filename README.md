@@ -15,7 +15,7 @@ SPA para criação, edição, visualização, compartilhamento e composição de
 - **Autenticação (Supabase Auth)**: login por e-mail e senha apenas para usuários já cadastrados (sem cadastro público), sessão persistente, logout e recuperação/redefinição de senha por e-mail.
 - **Perfis**: tabela `gantt.profiles` vinculada 1:1 a `auth.users`, com backfill dos usuários existentes e gatilho para novos usuários; nome de exibição no shell e no dashboard.
 - **Dashboard**: cronogramas e composições organizados em “Meus”, “Compartilhados comigo” e “Demais disponíveis”, com busca, proprietário, papel, data de atualização, criar, abrir/visualizar, duplicar, compartilhar e excluir.
-- **Editor/visualizador Gantt (quadro próprio em SVG)**: atividades, subtarefas hierárquicas (dois níveis: a subtarefa não recebe subtarefa), marcos, datas, progresso, cores por atividade, dependências término-início (FS) com bloqueio de ciclos, arrastar/redimensionar, expandir/recolher, destaque do dia atual, modo somente leitura e salvamento automático com retry/offline.
+- **Editor/visualizador Gantt (quadro próprio em SVG)**: atividades, subtarefas hierárquicas (dois níveis: a subtarefa não recebe subtarefa), marcos, datas, progresso, cores por atividade, setor e responsável em etiquetas (nome novo cadastrado no próprio campo), etiquetas de setor discretas e centralizadas sobre a barra da tarefa, filtros de setor e responsável com cascata entre eles, dependências término-início (FS) com bloqueio de ciclos, arrastar/redimensionar, expandir/recolher, destaque do dia atual, modo somente leitura e salvamento automático com retry/offline.
 - **Pontos de dependência sob demanda**: as bolinhas sobre as atividades (o círculo que origina o elo e o ponto que o desfaz) não aparecem por padrão; o botão **Dependências**, na linha de botões do quadro, exibe esses pontos quando se quer criar ou remover uma dependência. Os elos já existentes continuam sempre visíveis.
 - **Dimensionamento dinâmico do quadro**: a área do gráfico ocupa todo o espaço do viewport — até 8 meses cabem na largura (acima disso, rolagem horizontal) e até 25 linhas na altura (a tarefa conta como duas unidades e a subtarefa como uma; acima disso, rolagem vertical); com menos conteúdo, meses e linhas se distribuem equitativamente sem sobra.
 - **Subtarefas fechadas por padrão**: ao abrir um cronograma, todas as subtarefas vêm fechadas; o usuário abre as que quiser pela seta da linha ou pelos botões de expandir/fechar todas no cabeçalho da coluna de atividades.
@@ -95,7 +95,7 @@ Os testes SQL são executados em transações revertidas (`BEGIN ... ROLLBACK`) 
 │  │  ├─ layout/                    AppShell (com Suspense) e FullScreenLoader
 │  │  ├─ ui/                        componentes shadcn/ui
 │  │  └─ ErrorBoundary.tsx          captura de erros de renderização
-│  ├─ domain/                       regras puras: dependências e tarefas (mover/indentar/ciclos), linha do tempo, cores, responsável e status
+│  ├─ domain/                       regras puras: dependências e tarefas (mover/indentar/ciclos), linha do tempo, cores, etiquetas (setor/responsável), filtros e status
 │  ├─ features/
 │  │  ├─ auth/                      AuthProvider, guards, login/recuperação/redefinição
 │  │  ├─ dashboard/                 dashboard de cronogramas e composições

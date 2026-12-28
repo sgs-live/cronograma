@@ -14,6 +14,12 @@ Registro cronológico das decisões, entregas, commits, migrações e verificaç
 | 8 | Quadro próprio no formato de referência, com tema escuro | `5b54e64` | pendente | `…0008_gantt_board_views` | — |
 | 9 | Modal de detalhes com anotações e refinamento visual do caderno | pendente | pendente | `…0001_add_annotations` | — |
 | 10 | Editor de atividade em formato de prancheta | pendente | pendente | — | — |
+| 11 | Setor, responsável em etiquetas e filtros do quadro | pendente | pendente | `…0001_add_task_sector` | — |
+| 12 | Setor no lugar do responsável das tarefas e etiquetas no quadro | pendente | pendente | `…0002_move_responsible_to_sector` | — |
+| 13 | Layout do editor sem rolagem e caixa de descrição solta da margem | pendente | pendente | — | — |
+| 14 | Seletor de cor só nas tarefas e descrição em largura total | pendente | pendente | — | — |
+| 15 | Cabeçalho em duas linhas e coluna de atividades redesenhada | pendente | pendente | — | — |
+| 16 | Modal de detalhes por cima da tela cheia | pendente | pendente | — | — |
 
 ## Diagnóstico inicial (antes da Fase 1, somente leitura)
 
@@ -447,6 +453,8 @@ Registro cronológico das decisões, entregas, commits, migrações e verificaç
 
 **Verificação:** `npm run check` (lint + build + 30 grupos de teste de domínio) passa. Conferido no navegador com o quadro montado numa página temporária: no padrão, nenhuma linha do dia no desenho (só as 5 de mês) e o botão do sol liso; ao clicar, a linha tracejada aparece (traço âmbar `#f4bc4f`) e o botão fica preenchido. A página de conferência temporária foi removida depois.
 
+
+
 ### Ajuste — o controle de grade vira um conjunto de botões
 
 **Problema levantado pelo usuário:** o botão “Grade” (ao lado do controle de tela cheia) ligava e desligava todas as linhas de uma vez. “Grade” passou a ser o **nome de um conjunto de botões**, como “Tela cheia”, com uma divisória separando os dois conjuntos; os botões ficaram **só de ícones**, e passaram a ser três: **linhas horizontais**, **linhas verticais** e **semanas**. As semanas acompanham as verticais: com as verticais desligadas, só as linhas de separação dos meses aparecem, o botão das semanas fica desabilitado e, ao desligar as verticais, as semanas se desligam junto. Por padrão: horizontais desligadas, vertical ligada e semanas desligadas.
@@ -457,3 +465,96 @@ Registro cronológico das decisões, entregas, commits, migrações e verificaç
 - `TimelineBoard`: a prop `showGrid` virou três (`showRowLines`, `showColumnLines`, `showWeekLines`). As linhas verticais de mês dependem das verticais, as divisórias das semanas dependem das verticais **e** das semanas, e as linhas horizontais das atividades dependem das horizontais (a linha branca da atividade selecionada continua sempre).
 
 **Verificação:** `npm run check` (lint + build + 30 grupos de teste de domínio) passa. Conferido no navegador com o quadro montado numa página temporária: no estado padrão, 5 linhas de mês, 0 linhas de semana e 0 linhas horizontais de atividade (com a linha do dia de hoje intacta); ao ligar as semanas, 15 linhas de semana; ao desligar as verticais, 0 linhas de mês e de semana e o botão das semanas desabilitado; ao ligar as horizontais, 3 linhas de atividade; ao religar as verticais, o botão das semanas voltou a ficar habilitado (e desligado). A página de conferência temporária foi removida depois.
+
+## Fase 11 — Setor, responsável em etiquetas e filtros do quadro
+
+**Escopo:** criar o campo "Setor" no editor e transformar o "Responsável" em etiquetas; os dois passam a alimentar filtros na linha de controles do cronograma.
+
+**Entregas:**
+- Banco: migração `20261227000001_add_task_sector.sql` (coluna `tasks.sector_name`, limite do responsável de 200 para 500 caracteres — os dois campos aceitam várias etiquetas — e `duplicate_project` copiando o setor). Aplicada pelo procedimento do CLI com área temporária espelhando o histórico remoto (404 versões): o plano listou só a migração nova. Tipos regerados: o arquivo versionado (`supabase gen types`) bate byte a byte com o que estava no repositório.
+- Domínio: `src/domain/labels.ts` (etiquetas: divisão do texto em nomes, junção, normalização, chave de comparação sem caixa nem acento) e `src/domain/filters.ts` (nomes cadastrados, correspondência das atividades, ids visíveis e o recorte em cascata das opções).
+- Editor: `NameChipField` — "Setor" e "Responsável" viram etiquetas; o nome nasce no próprio campo, fechando com ponto e vírgula (Enter também), com autocompletar dos nomes já cadastrados no cronograma. No quadro, o rótulo do responsável continua separado por vírgula.
+- Quadro: `FilterSelect` na linha de controles, antes do botão "Dependências" — "Setor" e "Responsável", com vários nomes marcados por filtro. O quadro mostra só as atividades que passam pelo filtro; a atividade cujo pai ficou de fora sobe de nível, e um grupo recolhido com descendente marcado é aberto.
+- Cascata: com um setor marcado, a lista de responsáveis traz só quem aparece com ele em alguma atividade (e o inverso vale para o filtro de setor).
+- Modal de detalhes: o "Setor" aparece ao lado do "Responsável".
+
+**Decisões e observações:**
+- **Onde fica o cadastro dos nomes:** no próprio cronograma — nasce das etiquetas usadas pelas atividades dele. Não há tabela nova: os nomes são derivados das atividades, o que evita um cadastro paralelo para manter em sincronia.
+- **Semântica do filtro:** cada filtro olha o seu campo (Setor → campo Setor, Responsável → campo Responsável) e, marcados os dois, a atividade precisa atender aos dois. A leitura é a interseção, o que combina com a cascata: o recorte das opções garante que a combinação escolhida sempre tem resultado.
+- **Vírgula na leitura:** as atividades antigas guardavam os responsáveis separados por vírgula ("SGS, SPI, STI 1, Presidência"). A leitura aceita os dois separadores, então elas viram quatro etiquetas na primeira edição — o quadro continua mostrando os nomes como antes. O texto gravado passa a usar ponto e vírgula.
+- **Limite de tamanho:** o check do banco (200 caracteres) não comportava várias etiquetas; subiu para 500 nos dois campos, com validação no formulário e no autosave (`normalizeNames`).
+
+**Verificação:** `npm run check` passa (lint + build + 51 grupos de teste de domínio, com 5 grupos novos: etiquetas, normalização, opções do filtro, correspondência e recorte em cascata, e linhas do quadro com filtro). Conferido no navegador no cronograma MLE: o campo "Setor" aparece antes do "Responsável"; o "Responsável" abriu com as quatro etiquetas (SGS, SPI, STI 1, Presidência); digitar "Engenharia" e fechar com ";" virou etiqueta; o filtro "Setor" passou a listar "Engenharia"; ao marcar o setor, o quadro mostrou só a atividade correspondente e a lista de responsáveis ficou restrita aos quatro que trabalham com ele. O dado de teste foi removido depois (a atividade voltou sem setor).
+
+## Fase 12 — Setores no lugar dos responsáveis das tarefas e etiquetas no quadro
+
+**Problema levantado pelo usuário:** os nomes que estavam preenchidos como "Responsável" das atividades eram, na verdade, **setores**; e no quadro o que aparecia sobre a barra da tarefa era o responsável, quando o que interessa ali é o setor.
+
+**Entregas:**
+- Banco: migração `20261227000002_move_responsible_to_sector.sql` — nas atividades de raiz (`parent_id` nulo), o texto de "Responsável" passa para `sector_name` e o responsável fica vazio; as subtarefas mantêm o seu responsável. A ordem dos nomes é preservada e o texto passa a usar ponto e vírgula. A migração foi simulada em JS sobre os dados reais antes de ser aplicada (21 atividades de raiz nos três cronogramas) e entrou pelo procedimento do CLI, com o plano listando só ela.
+- Domínio: `filters.ts` reescrito em torno da **atividade** — contexto (raiz + subtarefas), setor lido da raiz e responsável lido de cada atividade, `groupsToExpand` (os grupos que o filtro de responsável abre) e a cascata por atividade.
+- Quadro: as etiquetas dos setores substituem o rótulo de texto sobre a barra — pílulas discretas na cor da atividade, centralizadas sobre o chip e presas à borda visível quando a barra sai da tela.
+- Modal de detalhes: o "Setor" passa a mostrar o setor da atividade.
+
+**Decisões e observações:**
+- **Setor é da atividade, responsável é de cada subtarefa.** Depois da migração os dois campos não se encontram na mesma linha: o filtro de setor alcança a atividade inteira e o de responsável alcança a atividade que tem o nome. Por isso a correspondência — e a cascata — passaram para o nível da atividade.
+- **O filtro não mexe no recolhimento.** Com o filtro de setor, a atividade aparece fechada, como o usuário deixou; com o de responsável, o grupo que tem a subtarefa marcada é aberto, senão a atividade que respondeu ao filtro ficaria escondida dentro do resumo fechado.
+- **Etiqueta centralizada com limite:** as etiquetas ficam no meio do chip, mas quando a barra ultrapassa a borda visível da linha do tempo, o grupo entra pela borda em vez de sumir fora da tela.
+
+**Verificação:** `npm run check` passa (lint + build + 54 grupos de teste de domínio, com 3 grupos novos: setor por atividade, responsável por subtarefa e a cascata por atividade). Conferido no navegador no cronograma MLE: as dez atividades mostram os setores como etiquetas centradas sobre a barra (ex.: SGS, SPI, STI 1, Presidência em "Requisitos"); o filtro de Setor lista os setores das atividades e, com "SGS" marcado, o quadro mostra só as atividades do setor; a lista de responsáveis se restringe aos responsáveis dessas atividades; com "Karina" marcado também, aparecem só as subtarefas dela — com o grupo aberto — e a atividade que as contém.
+
+## Fase 13 — Editor sem rolagem e caixa de descrição solta da margem
+
+**Problema levantado pelo usuário:** com a entrada de "Setor" e "Responsável", o modal da folha de caderno passou a ter rolagem vertical (os acréscimos ultrapassaram a viewport). E a caixa de descrição ficou colada na borda inferior da folha.
+
+**Correções:**
+- **A prancheta ocupa a altura disponível** (`height: calc(100dvh - 24px)`, com o popup com 12 px de margem) e a folha cresce com o conteúdo; a caixa da descrição é a parte que absorve a sobra (`flex: 1`), com piso de duas linhas pautadas.
+- **Ritmo vertical mais compacto:** gaps das colunas (18 → 12 px e 22 → 15 px), gaps da folha (20 → 14 px), entrelinha das colunas (40 → 32 px), padding da folha (28/36/20 → 20/32/14 px), padding do rodapé (16 → 12 px) e a prancheta (40/18/18 → 34/16/14 px).
+- **Posição no grupo na linha de ordem:** o bloco próprio (rótulo, número, explicação) virou o indicador "1 de 10" ao lado dos botões Subir/Descer — a mesma informação, sem gastar uma linha inteira.
+- **Caixa de descrição solta da margem:** o campo da descrição tem folga inferior e termina acima do rodapé, com a linha divisória e as ações visíveis embaixo.
+- **Placeholder das etiquetas:** com etiquetas já escolhidas, o campo mostra "Mais um nome" (o texto antigo era cortado); a dica do ponto e vírgula fica na ajuda do campo.
+- **Telas estreitas:** abaixo de 800 px a prancheta volta a crescer com o conteúdo e a rolagem fica no popup, como antes.
+
+**Verificação:** `npm run check` passa (lint + build + 54 grupos de teste de domínio). Conferido no navegador: no modo de edição a folha mede 839 px com 839 px de conteúdo (sem rolagem) e a descrição ocupa 157 px; no modo de criação, 213 px; o conteúdo fixo cabe a partir de 758 px de viewport.
+
+## Fase 14 — Seletor de cor só nas tarefas e descrição em largura total
+
+**Problema levantado pelo usuário:** só a tarefa de raiz determina a cor (a subtarefa usa o tom claro dela), mas o seletor de cor aparecia em toda subtarefa, sem utilidade. E a Descrição, espremida na metade da folha, tinha pouca área útil.
+
+**Correções:**
+- **Seletor de cor só na atividade de raiz:** o bloco some quando a atividade tem pai e no lugar dele fica um aviso curto — “Esta é uma subtarefa: a cor vem da atividade pai, no tom claro dela.”. O controle acompanha o campo “Atividade pai”: promover a subtarefa a raiz traz o seletor de volta (e rebaixar a raiz o troca pelo aviso). A cor gravada não muda: a subtarefa continua com a cor que o quadro não usa.
+- **Descrição em largura total:** a grade do corpo passou a ter duas linhas — as duas colunas e, embaixo, a Descrição ocupando a largura toda (944 px) e a altura que sobrar. Antes ela dividia a coluna esquerda com o resto do formulário (456 px de largura).
+- **Ritmo mais apertado:** gaps das colunas (12 → 10 px e 15 → 12 px) e das amostras de cor (14/18 → 10/16 px, com menos padding).
+
+**Verificação:** `npm run check` passa (lint + build + 54 grupos de teste de domínio). Conferido no navegador no MLE: na tarefa de raiz o seletor de cor aparece (14 amostras) e a Descrição mede 944 × 119 px; na subtarefa o seletor não aparece (só o aviso) e a Descrição mede 944 × 161 px — nos dois casos sem rolagem.
+
+## Fase 15 — Cabeçalho em duas linhas e coluna de atividades redesenhada
+
+**Escopo:** redesenhar o cabeçalho do editor (linha 1 = informação do cronograma, linha 2 = barra de ferramentas) e a coluna "Tarefas/Subtarefas", com atenção máxima ao alinhamento da zona "APÓS" e dos botões de expandir/recolher.
+
+**Linha 1 — informação do cronograma:**
+- À esquerda: a seta de voltar, o **nome do cronograma em destaque** (que substitui a marca "Cronograma" — ela continua nas demais telas) e o status de salvamento com a data.
+- À direita: Descrição, Editar dados, **Compartilhar** (único botão em destaque) e o usuário logado — avatar, nome e o rótulo "Proprietário", só quando o usuário é o dono.
+
+**Linha 2 — barra de ferramentas:**
+- *Criar e editar*: "Nova atividade" (principal) e "Subtarefa" (só com uma **tarefa** selecionada); o **grupo da seleção** mostra o número (quando há) e o nome do item escolhido, com "Editar" e "Excluir" (ícone com dica). Sem seleção, o grupo mostra "Nenhuma atividade selecionada" e desativa Subtarefa, Editar e Excluir. A confirmação de exclusão existente foi mantida.
+- *Filtrar*: "Setor" e "Responsável" com **caixas de seleção** e contador de marcados; "Limpar filtros" só aparece quando há algo marcado; a lista fecha ao clicar fora ou apertar Esc.
+- *Visualizar* (à direita): "Dependências" (desligado por padrão; ligado, mostra a cadeia da atividade selecionada), "Mostrar todas" (só aparece com "Dependências" ligado, e é desligada junto), "Hoje" (ícone de **linha vertical**, no lugar do sol), os três botões da grade e **um único botão de tela cheia** — as duas lupas de zoom saíram.
+
+**Coluna de atividades:**
+- O cabeçalho tem **três zonas**: o título, o vão livre com o par de botões (expandir/recolher, que saíram da barra de ferramentas) e a zona "APÓS".
+- O par de botões fica **centrado no vão livre**, com 33 px de folga do título e da zona "APÓS" (o mínimo pedido é 24 px); cada um fica desabilitado quando não há o que fazer.
+- O "APÓS" é centralizado exatamente sobre as etiquetas: a zona tem a mesma largura fixa das linhas (`--cg-after-width`), com a mesma divisoria e o mesmo recuo, e o texto do cabeçalho divide a mesma caixa de conteúdo.
+- O cabeçalho passou a rolar **junto** com as linhas (preso no topo, dentro do contêiner de rolagem): antes ele ficava fora e a barra de rolagem o deslocava da zona das etiquetas.
+
+**Verificação:** `npm run check` passa (lint + build + 54 grupos de teste de domínio). No navegador (MLE): o "APÓS" e as etiquetas coincidem (centro 344 px contra 345 px, com uma e com duas etiquetas — "6" e "8" — na mesma linha, sem aumentar a altura da linha); com a coluna rolada, o cabeçalho acompanha (a largura divide com a barra); o par de botões fica no vão livre sem tocar nos vizinhos; o grupo da seleção mostra número e nome; "Editar" abre o editor e "Excluir" abre a confirmação; o filtro abre com caixas de seleção, mostra o contador e o "Limpar filtros", e o Esc fecha a lista; "Hoje" liga a linha do dia; a tela cheia entra e sai. Larguras 1920, 1366 e 1024 px conferidas: nada se sobrepõe nem sai da tela (em 1024 os rótulos dos filtros viram só ícone e a barra quebra em duas linhas).
+
+## Fase 16 — Modal de detalhes por cima da tela cheia
+
+**Problema levantado pelo usuário:** com a tela cheia ligada pelo botão, o duplo clique sobre um chip (a folha de caderno) não abria o modal — ele aparecia **por trás** do quadro em tela cheia.
+
+**Causa:** o pedido de tela cheia nativa ia para o **quadro** (`containerRef`). Na tela cheia nativa, o navegador só pinta o elemento em tela cheia: os modais são montados no corpo da página (portal) e, fora daquele elemento, deixavam de ser pintados.
+
+**Correção:** o pedido de tela cheia nativa passa a ser feito no **documento inteiro** (`document.documentElement`). Assim o corpo da página — e os modais montados nele — continuam dentro do elemento em tela cheia, e o modal aparece por cima do quadro. O overlay fixo (`fixed inset-0 z-50`) continua escondendo o cabeçalho do aplicativo, e os modais (`z-index: 60`) ficam acima dele; quando o navegador recusa a tela cheia nativa, o overlay sozinho mantém o efeito visual.
+
+**Verificação:** `npm run check` passa. No navegador, com a tela cheia ligada (o ambiente de teste recusa a tela cheia nativa — `TypeError: not granted` — e fica no overlay), o duplo clique no chip abre o modal de detalhes **por cima** do quadro: o elemento no centro do modal é o próprio modal (`.tdm-body`), e não o overlay.

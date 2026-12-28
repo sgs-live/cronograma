@@ -1,4 +1,4 @@
-import { CalendarDays, Columns3, Rows3, Sun } from 'lucide-react'
+import { CalendarDays, Columns3, Rows3 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
@@ -12,17 +12,14 @@ export interface GridControlsProps {
   /** Divisorias das semanas: valem apenas com as linhas verticais ligadas. */
   showWeekLines: boolean
   onWeekLinesChange: (next: boolean) => void
-  /** Linha do dia atual: a marca que atravessa o grafico na data de hoje. */
-  showTodayLine: boolean
-  onTodayLineChange: (next: boolean) => void
 }
 
 /**
  * Conjunto de botoes da grade do grafico: linhas horizontais, linhas
- * verticais (meses), semanas e a linha do dia atual. As semanas dependem
- * das verticais — sem elas
+ * verticais (meses) e semanas. As semanas dependem das verticais — sem elas
  * nao ha como separar as semanas, e o botao das semanas e desabilitado. Por
- * isso, desligar as verticais desliga as semanas junto.
+ * isso, desligar as verticais desliga as semanas junto. A linha do dia atual
+ * mora na barra de ferramentas, ao lado dos demais controles de exibicao.
  *
  * O estado fica no proprio botao: **ligado** = botao preenchido (a cor de
  * destaque do aplicativo) com o icone escuro; **desligado** = botao liso, so
@@ -86,21 +83,6 @@ export function GridControls(props: GridControlsProps) {
         onClick={() => props.onWeekLinesChange(!props.showWeekLines)}
       >
         <CalendarDays aria-hidden="true" />
-      </Button>
-      <Button
-        size="icon-sm"
-        variant={props.showTodayLine ? 'default' : 'outline'}
-        aria-pressed={props.showTodayLine}
-        className={cn(!props.showTodayLine && 'text-muted-foreground')}
-        title={
-          props.showTodayLine
-            ? 'Ocultar a linha do dia atual'
-            : 'Mostrar a linha do dia atual'
-        }
-        aria-label="Linha do dia atual"
-        onClick={() => props.onTodayLineChange(!props.showTodayLine)}
-      >
-        <Sun aria-hidden="true" />
       </Button>
     </div>
   )
