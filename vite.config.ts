@@ -12,6 +12,12 @@ export default defineConfig(({ mode }) => {
   return {
     base: basePath,
     plugins: [react(), tailwindcss()],
+    // O pacote do Gantt (SVAR) só e importado por rotas carregadas sob demanda.
+    // Inclui-lo no pre-bundle evita que o Vite o descubra em tempo de execucao e
+    // responda 504 (Outdated Optimize Dep), quebrando o import dinamico da rota.
+    optimizeDeps: {
+      include: ['@svar-ui/react-gantt'],
+    },
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname, './src'),

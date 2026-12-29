@@ -37,22 +37,9 @@ export function addDaysISO(value: string, days: number): string {
   return formatISODate(addDays(parseISODate(value), days))
 }
 
+
 export function todayISO(): string {
   return formatISODate(new Date())
-}
-
-/** Converte um valor vindo do SVAR (Date ou string) em data ISO local. */
-export function svarDateToISO(value: unknown): string | null {
-  if (value instanceof Date && !Number.isNaN(value.getTime())) {
-    return formatISODate(value)
-  }
-  if (typeof value === 'string' || typeof value === 'number') {
-    const parsed = new Date(value)
-    if (!Number.isNaN(parsed.getTime())) {
-      return formatISODate(parsed)
-    }
-  }
-  return null
 }
 
 /**

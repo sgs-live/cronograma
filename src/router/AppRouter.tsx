@@ -8,7 +8,7 @@ import { ResetPasswordPage } from '@/features/auth/ResetPasswordPage'
 import { RequireAuth } from '@/features/auth/RequireAuth'
 import { DashboardPage } from '@/features/dashboard/DashboardPage'
 
-// Telas que carregam o SVAR Gantt são carregadas sob demanda (code splitting).
+// Telas pesadas são carregadas sob demanda (code splitting).
 const SchedulePage = lazy(() =>
   import('@/features/schedules/SchedulePage').then((module) => ({ default: module.SchedulePage })),
 )

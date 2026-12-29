@@ -170,7 +170,7 @@ function ProjectSection({
                         <Trash2 aria-hidden="true" />
                       </Button>
                     ) : null}
-                    <Button size="sm" variant="outline" render={<Link to={'/projects/' + project.id} />}>
+                    <Button size="sm" variant="outline" nativeButton={false} render={<Link to={'/projects/' + project.id} />}>
                       {role === 'viewer' ? 'Visualizar' : 'Abrir'}
                       <ArrowRight aria-hidden="true" />
                     </Button>
@@ -276,7 +276,7 @@ function CompositionSection({
                         <Trash2 aria-hidden="true" />
                       </Button>
                     ) : null}
-                    <Button size="sm" variant="outline" render={<Link to={'/compositions/' + item.id} />}>
+                    <Button size="sm" variant="outline" nativeButton={false} render={<Link to={'/compositions/' + item.id} />}>
                       {role === 'viewer' ? 'Visualizar' : 'Abrir'}
                       <ArrowRight aria-hidden="true" />
                     </Button>

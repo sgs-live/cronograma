@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
-import { buildSvarLinks, buildSvarTasks } from '../src/features/gantt/svar/mapping'
-import { buildCompositionDataset, groupNodeId, taskNodeId } from '../src/features/gantt/svar/compositionMapping'
-import { COMPOSITION_COLUMNS, hasFlexibleColumnLast } from '../src/features/gantt/svar/columns'
+import {
+  buildCompositionDataset,
+  compositionGroupId,
+  compositionParentIds,
+  compositionTaskId,
+} from '../src/features/compositions/board/compositionDataset'
 import { applyIndentTask, applyMovePeriod, applyMoveTask, applyReparentTask, applyResizePeriod, collectSubtreeIds, computeEffectiveProgress, computeEffectiveRanges, listParentCandidates, nextPosition, planTaskDeletion, siblingPosition, sortTasksParentsFirst } from '../src/domain/tasks'
 import { NEUTRAL_TASK_COLOR } from '../src/domain/colors'
 import {
@@ -24,7 +27,13 @@ import {
   visibleTaskIds,
 } from '../src/domain/filters'
 import { executionStatus } from '../src/domain/taskStatus'
-import { addDays, addDaysISO, formatISODate, parseISODate, svarDateToISO, todayISO } from '../src/lib/dates'
+import {
+  addDays,
+  addDaysISO,
+  formatISODate,
+  parseISODate,
+  todayISO,
+} from '../src/lib/dates'
 import {
   TIMELINE_RIGHT_PADDING,
   buildActivityNumbers,
@@ -32,10 +41,13 @@ import {
   buildTimelineRows,
   buildTimelineScale,
   buildVisibleRepresentatives,
+  endOfTimelineWeek,
   fitTimelineRows,
   lightenColor,
   routeDependencyPaths,
+  startOfTimelineWeek,
   xOfDate,
+  xOfEnd,
   type DependencyRouteBar,
   type DependencyRouteRequest,
 } from '../src/domain/timeline'
@@ -75,8 +87,16 @@ const baseTask = (over: Partial<TaskRow>): TaskRow => ({
 check('datas: utilitários sem fuso', () => {
   assert.equal(formatISODate(addDays(parseISODate('2026-01-31'), 1)), '2026-02-01')
   assert.equal(addDaysISO('2026-03-01', -1), '2026-02-28')
-  assert.equal(svarDateToISO(new Date(2026, 4, 10)), '2026-05-10')
   assert.equal(todayISO().length, 10)
+  // A coluna de semana do quadro (W1..W4) divide o mes em quatro partes.
+  assert.equal(startOfTimelineWeek('2026-02-01'), '2026-02-01')
+  assert.equal(startOfTimelineWeek('2026-02-07'), '2026-02-01')
+  assert.equal(startOfTimelineWeek('2026-02-08'), '2026-02-08')
+  assert.equal(startOfTimelineWeek('2026-02-15'), '2026-02-15')
+  assert.equal(startOfTimelineWeek('2026-01-20'), '2026-01-16')
+  assert.equal(endOfTimelineWeek('2026-02-05'), '2026-02-07')
+  assert.equal(endOfTimelineWeek('2026-02-10'), '2026-02-14')
+  assert.equal(endOfTimelineWeek('2026-01-31'), '2026-01-31')
 })
 
 // ---------- Mapeamento de tarefas ----------
@@ -88,25 +108,29 @@ const tasks: TaskRow[] = [
   baseTask({ id: 'r1', name: 'Raiz', position: 1, start_date: '2026-02-01', end_date: '2026-02-03', progress: 100 }),
 ]
 
-check('mapeamento: resumo, tarefas, marcos e datas (composição em SVAR)', () => {
-  const svar = buildSvarTasks(tasks, new Set(['p1']))
-  assert.equal(svar.length, 5)
-  const sp1 = svar.find((t) => t.id === 'p1')!
-  assert.equal(sp1.type, 'summary')
-  assert.equal(sp1.open, false)
-  // O resumo preserva o período próprio (2026-01-01..2026-01-02) e o expande
-  // para abranger as subtarefas (início 2026-01-05, fim 2026-01-20).
-  assert.equal(formatISODate(sp1.start as Date), '2026-01-01')
-  assert.equal(formatISODate(sp1.end as Date), '2026-01-21')
-  const st1 = svar.find((t) => t.id === 't1')!
-  assert.equal(st1.type, 'task')
-  assert.equal(formatISODate(st1.end as Date), '2026-01-10')
-  assert.equal(st1.parent, 'p1')
-  const sm1 = svar.find((t) => t.id === 'm1')!
-  assert.equal(sm1.type, 'milestone')
-  assert.equal(formatISODate(sm1.start as Date), '2026-01-20')
-  assert.equal(sm1.end, undefined)
-  assert.equal(svar.find((t) => t.id === 'r1')!.parent, undefined)
+check('linha do tempo: a composição tem tres degraus (cronograma, tarefa, subtarefa)', () => {
+  const deep: TaskRow[] = [
+    baseTask({ id: 'g', name: 'Cronograma', start_date: '2026-02-01', end_date: '2026-02-20', color: '#2563eb' }),
+    baseTask({ id: 'a', parent_id: 'g', name: 'Tarefa', start_date: '2026-02-02', end_date: '2026-02-10', color: '#dc2626' }),
+    baseTask({ id: 's', parent_id: 'a', name: 'Subtarefa', start_date: '2026-02-03', end_date: '2026-02-04' }),
+  ]
+  const rows = buildTimelineRows(deep, new Set(), undefined, { taskDepth: 1 })
+  assert.equal(rows.length, 3)
+  // O cronograma abre a linha e a tarefa dele vem logo abaixo.
+  assert.equal(rows[0].depth, 0)
+  assert.equal(rows[0].kind, 'task')
+  assert.equal(rows[0].color, '#2563eb')
+  assert.equal(rows[1].depth, 1)
+  assert.equal(rows[1].kind, 'task')
+  assert.equal(rows[1].color, '#dc2626')
+  // A subtarefa e a linha fina, com o tom claro da tarefa acima.
+  assert.equal(rows[2].depth, 2)
+  assert.equal(rows[2].kind, 'subtask')
+  assert.equal(rows[2].color, lightenColor('#dc2626'))
+  // Com a tarefa recolhida, as subtarefas ficam de fora.
+  const closed = buildTimelineRows(deep, new Set(['a']), undefined, { taskDepth: 1 })
+  assert.equal(closed.length, 2)
+  assert.equal(closed.some((row) => row.id === 's'), false)
 })
 
 // ---------- Movimentação / indentação / hierarquia ----------
@@ -158,11 +182,11 @@ check('rollup: resumo preserva o período próprio e expande para os filhos', ()
   assert.deepEqual(ranges.get('rc'), { start: '2026-10-26', end: '2026-10-30' })
 
   // O resumo mantém o prazo do pai e não encurta para o da subtarefa.
-  const svar = buildSvarTasks(rollupTasks, new Set())
-  const svarParent = svar.find((t) => t.id === 'rp')!
-  assert.equal(svarParent.type, 'summary')
-  assert.equal(formatISODate(svarParent.start as Date), '2026-10-26')
-  assert.equal(formatISODate(svarParent.end as Date), '2027-01-16')
+  const rows = buildTimelineRows(rollupTasks, new Set())
+  const parentRow = rows.find((row) => row.id === 'rp')!
+  assert.equal(parentRow.kind, 'task')
+  assert.equal(parentRow.start, '2026-10-26')
+  assert.equal(parentRow.end, '2027-01-15')
 
   // Quando a subtarefa ultrapassa o prazo do pai, o resumo se expande.
   const wider = [parent, baseTask({ id: 'rc', parent_id: 'rp', name: 'Subtarefa', start_date: '2026-10-26', end_date: '2027-03-01' })]
@@ -386,11 +410,10 @@ check('dependências: detecção de duplicidade e ciclos diretos/indiretos', () 
   assert.equal(wouldCreateDependencyCycle(deps, 't2', 't1'), true)
   assert.equal(wouldCreateDependencyCycle(deps, 't1', 't1'), true)
   assert.equal(wouldCreateDependencyCycle(deps, 't1', 'r1'), false)
-  assert.equal(buildSvarLinks(deps)[0].type, 'e2s')
 })
 
 // ---------- Composições ----------
-check('composição: grupos, namespace, visibilidade, cores, dependências internas e recolhimento', () => {
+check('composição: o cronograma vira agrupamento, com namespace, semanas e vínculos internos', () => {
   const tasksA: TaskRow[] = [
     baseTask({ id: 'a1', project_id: 'A', name: 'A tarefa 1', start_date: '2026-02-01', end_date: '2026-02-05', color: '#dc2626' }),
     baseTask({ id: 'a2', project_id: 'A', parent_id: 'a1', name: 'A subtarefa', start_date: '2026-02-02', end_date: '2026-02-03' }),
@@ -406,63 +429,41 @@ check('composição: grupos, namespace, visibilidade, cores, dependências inter
     { projectId: 'C', projectName: 'Projeto C', color: '#d97706', visible: false, tasks: [baseTask({ id: 'c1', project_id: 'C' })], dependencies: [] },
     { projectId: 'D', projectName: 'Vazio', color: '#7c3aed', visible: true, tasks: [], dependencies: [] },
   ]
-  const ds = buildCompositionDataset(sources, new Set())
+  const ds = buildCompositionDataset(sources)
+
+  // O cronograma vira um agrupamento e as atividades ficam sob ele.
   assert.equal(ds.tasks.length, 6)
   const ids = ds.tasks.map((t) => String(t.id))
-  assert.ok(ids.indexOf(groupNodeId('A')) < ids.indexOf(taskNodeId('A', 'a1')))
-  assert.ok(ids.indexOf(taskNodeId('A', 'a3')) < ids.indexOf(groupNodeId('B')))
-  assert.ok(!ds.tasks.some((t) => t.id === groupNodeId('C')))
-  assert.ok(!ds.tasks.some((t) => t.id === groupNodeId('D')))
-  const a1 = ds.tasks.find((t) => t.id === taskNodeId('A', 'a1'))!
-  assert.equal(a1.parent, groupNodeId('A'))
-  assert.equal(a1.type, 'summary')
-  const a2 = ds.tasks.find((t) => t.id === taskNodeId('A', 'a2'))!
-  assert.equal(a2.parent, taskNodeId('A', 'a1'))
-  assert.equal(formatISODate(a2.end as Date), '2026-02-04')
-  const a3 = ds.tasks.find((t) => t.id === taskNodeId('A', 'a3'))!
-  assert.equal(a3.type, 'milestone')
-  const gA = ds.tasks.find((t) => t.id === groupNodeId('A'))!
-  assert.equal(formatISODate(gA.start as Date), '2026-02-01')
-  assert.equal(formatISODate(gA.end as Date), '2026-02-11')
-  assert.equal(ds.links.length, 1)
-  assert.equal(ds.links[0].source, taskNodeId('A', 'a2'))
-  assert.equal(ds.links[0].target, taskNodeId('A', 'a3'))
-  assert.ok(ds.colorStyle.includes('[data-task-id="' + groupNodeId('A') + '"]{background-color:#2563eb;}'))
-  // Atividade sem grupo: vale a cor do cronograma.
-  assert.ok(
-    ds.colorStyle.includes(
-      '[data-task-id="' + taskNodeId('A', 'a2') + '"]{background-color:rgba(37, 99, 235, 0.28);',
-    ),
-    'na composição, atividade sem grupo usa a cor do cronograma',
-  )
-  // Atividade do grupo: parte pendente translúcida e parte concluída sólida.
-  assert.ok(
-    ds.colorStyle.includes(
-      '[data-task-id="' + taskNodeId('A', 'a1') + '"]{background-color:rgba(220, 38, 38, 0.28);',
-    ),
-    'na composição, a parte pendente usa a cor do grupo translúcida',
-  )
-  assert.ok(
-    ds.colorStyle.includes(
-      '[data-task-id="' + taskNodeId('A', 'a1') + '"] .wx-progress-percent{background-color:#dc2626;}',
-    ),
-    'na composição, a parte concluída usa a cor do grupo sólida',
-  )
-  const ds2 = buildCompositionDataset(sources, new Set([groupNodeId('A'), taskNodeId('A', 'a1')]))
-  assert.equal(ds2.tasks.find((t) => t.id === groupNodeId('A'))!.open, false)
-  assert.equal(ds2.tasks.find((t) => t.id === taskNodeId('A', 'a1'))!.open, false)
-  assert.equal(ds2.tasks.find((t) => t.id === groupNodeId('B'))!.open, true)
-})
+  assert.ok(ids.indexOf(compositionGroupId('A')) < ids.indexOf(compositionTaskId('A', 'a1')))
+  assert.ok(ids.indexOf(compositionTaskId('A', 'a3')) < ids.indexOf(compositionGroupId('B')))
+  // Cronograma invisível ou vazio não entra no quadro.
+  assert.ok(!ds.tasks.some((t) => t.id === compositionGroupId('C')))
+  assert.ok(!ds.tasks.some((t) => t.id === compositionGroupId('D')))
 
-// ---------- Grade (colunas do SVAR) ----------
-check('grade: a coluna flexível da composição é sempre a última', () => {
-  // O SVAR entrega toda a largura em sobra para a coluna com flexgrow. Se ela
-  // não for a última, as bordas das colunas à direita dela não acompanham o
-  // arraste (a coluna flexível cresce no lugar e leva a borda junto).
-  assert.ok(
-    hasFlexibleColumnLast(COMPOSITION_COLUMNS),
-    'COMPOSITION_COLUMNS deve ter a coluna flexível na última posição',
-  )
+  // A hierarquia do cronograma é preservada, com o namespace por cronograma.
+  const a1 = ds.tasks.find((t) => t.id === compositionTaskId('A', 'a1'))!
+  assert.equal(a1.parent_id, compositionGroupId('A'))
+  const a2 = ds.tasks.find((t) => t.id === compositionTaskId('A', 'a2'))!
+  assert.equal(a2.parent_id, compositionTaskId('A', 'a1'))
+
+  // Os períodos são encaixados na coluna de semana do quadro (W1..W4).
+  assert.equal(a2.start_date, '2026-02-01')
+  assert.equal(a2.end_date, '2026-02-07')
+  const groupA = ds.tasks.find((t) => t.id === compositionGroupId('A'))!
+  assert.equal(groupA.color, '#2563eb')
+  assert.equal(groupA.start_date, '2026-02-01')
+  assert.equal(groupA.end_date, '2026-02-14')
+
+  // Os vínculos ficam dentro do cronograma de origem, com as pontas prefixadas.
+  assert.equal(ds.dependencies.length, 1)
+  assert.equal(ds.dependencies[0].predecessor_id, compositionTaskId('A', 'a2'))
+  assert.equal(ds.dependencies[0].successor_id, compositionTaskId('A', 'a3'))
+
+  // As linhas que agrupam outras são as que nascem recolhidas.
+  const parents = compositionParentIds(ds.tasks)
+  assert.ok(parents.has(compositionGroupId('A')))
+  assert.ok(parents.has(compositionTaskId('A', 'a1')))
+  assert.ok(!parents.has(compositionTaskId('A', 'a2')))
 })
 
 // ---------- Linha do tempo ----------
@@ -1105,6 +1106,76 @@ function assertRoutesClear(
     }
   }
 }
+
+check('roteador: elo de origem minúscula não some quando o corredor aperta', () => {
+  // A origem é uma tarefa de um dia (pílula de poucos pixels) encostada nas
+  // barras de três destinos que começam no dia seguinte: os três elos
+  // disputam o mesmo corredor estreito à esquerda das barras e um deles pode
+  // ficar sem trilho livre. Nenhum elo pode sumir do quadro.
+  const tasks: TaskRow[] = [
+    baseTask({ id: 'g1', name: 'Requisitos', start_date: '2026-01-01', end_date: '2026-03-31' }),
+    baseTask({ id: 's', parent_id: 'g1', name: 'Tarefa de um dia', start_date: '2026-01-05', end_date: '2026-01-05' }),
+    baseTask({ id: 'g2', name: 'Desenvolvimento', start_date: '2026-01-06', end_date: '2026-03-31' }),
+  ]
+  for (let index = 1; index <= 5; index += 1) {
+    tasks.push(
+      baseTask({
+        id: 't' + index,
+        parent_id: 'g2',
+        name: 'Destino ' + index,
+        start_date: '2026-01-06',
+        end_date: '2026-03-31',
+      }),
+    )
+  }
+  const deps: DependencyRow[] = []
+  for (let index = 1; index <= 5; index += 1) {
+    deps.push({
+      id: 'd' + index,
+      project_id: 'p',
+      predecessor_id: 's',
+      successor_id: 't' + index,
+      type: 'FS',
+      lag: 0,
+      created_at: '',
+    })
+  }
+  const rows = buildTimelineRows(tasks, new Set())
+  const ranges = computeEffectiveRanges(tasks)
+  const representatives = buildVisibleRepresentatives(tasks, new Set())
+  const view = buildDependencyView(deps, rows, representatives, ranges, 't5')
+  const fitted = fitTimelineRows(rows, 400)
+  const scale = buildTimelineScale(fitted, 1200)
+  const boxes: Array<{ id: string; x: number; width: number; y: number; height: number; row: (typeof fitted)[number] }> = []
+  let y = 0
+  for (const row of fitted) {
+    const x = row.start ? xOfDate(scale, row.start) : 0
+    const width = row.start && row.end ? xOfEnd(scale, row.end) - x : 0
+    boxes.push({ id: row.id, x, width, y, height: row.height, row })
+    y += row.height
+  }
+  const byId = new Map(boxes.map((box) => [box.id, box]))
+  const barOf = (box: (typeof boxes)[number]) => ({
+    rowId: box.id,
+    x: box.x,
+    y: box.y,
+    width: Math.max(box.width, 3),
+    height: box.height,
+    barHeight: box.row.kind === 'task' ? 16 : 9,
+  })
+  const requests = view.links.map((link) => {
+    const from = byId.get(link.source)
+    const to = byId.get(link.target)
+    if (!from || !to) throw new Error('linha sem caixa: ' + link.id)
+    return { id: link.id, source: barOf(from), target: barOf(to) }
+  })
+  const routes = routeDependencyPaths(requests, {
+    bounds: { left: 0, top: 0, right: scale.width + TIMELINE_RIGHT_PADDING, bottom: y },
+    obstacles: boxes.map(barOf),
+  })
+  assert.equal(requests.length, 5)
+  assert.equal(routes.size, requests.length, 'todo elo precisa receber um caminho no quadro')
+})
 
 check('roteador: leque do MLE usa portas curtas e trilho livre, sem cruzar chips nem elos', () => {
   const bars = [

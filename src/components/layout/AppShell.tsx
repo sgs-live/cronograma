@@ -50,6 +50,10 @@ function AppShellFrame() {
 
   // O editor de cronograma ocupa 100% da viewport: sem largura maxima e sem scroll de pagina.
   const isEditorRoute = /^\/projects\/[^/]+\/?$/.test(location.pathname)
+  // A composicao tambem ocupa a viewport inteira (altura e largura): o Gantt
+  // usa todo o espaco disponivel em vez de uma faixa fixa e centralizada.
+  const isCompositionRoute = /^\/compositions\/[^/]+\/?$/.test(location.pathname)
+  const isFullHeightRoute = isEditorRoute || isCompositionRoute
 
   async function handleSignOut() {
     await signOut()
@@ -59,13 +63,13 @@ function AppShellFrame() {
   return (
     <div
       className={
-        isEditorRoute ? 'flex h-dvh flex-col overflow-hidden bg-muted/30' : 'flex min-h-svh flex-col bg-muted/30'
+        isFullHeightRoute ? 'flex h-dvh flex-col overflow-hidden bg-muted/30' : 'flex min-h-svh flex-col bg-muted/30'
       }
     >
       <header className="sticky top-0 z-20 shrink-0 border-b bg-background/90 backdrop-blur">
         <div
           className={
-            isEditorRoute
+            isFullHeightRoute
               ? 'flex h-14 w-full items-center justify-between gap-4 px-4 sm:px-6'
               : 'mx-auto flex h-14 w-full max-w-[1440px] items-center justify-between gap-4 px-4 sm:px-6'
           }
@@ -121,7 +125,7 @@ function AppShellFrame() {
 
       <main
         className={
-          isEditorRoute
+          isFullHeightRoute
             ? 'flex min-h-0 w-full flex-1 flex-col'
             : 'mx-auto w-full max-w-[1440px] flex-1 px-4 py-8 sm:px-6'
         }

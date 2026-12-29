@@ -174,6 +174,13 @@ export interface TimelineBoardProps {
   onResize: (id: string, start: string, end: string) => void
   /** Abre a folha de caderno da atividade (dois cliques no chip ou no nome). */
   onOpenDetails: (id: string) => void
+  /** Título da coluna de atividades (na composição: "Cronogramas/Atividades"). */
+  sideHeadLabel?: string
+  /**
+   * Coluna "Após" (as predecessoras de cada linha). Na composição ela não é
+   * necessária: a comparação entre cronogramas não depende dela.
+   */
+  showAfterColumn?: boolean
 }
 
 const MONTH_HEADER_HEIGHT = 30
@@ -181,6 +188,13 @@ const WEEK_HEADER_HEIGHT = 26
 const HEADER_HEIGHT = MONTH_HEADER_HEIGHT + WEEK_HEADER_HEIGHT
 const TASK_BAR_HEIGHT = 16
 const SUBTASK_BAR_HEIGHT = 9
+/**
+ * Abaixo desta largura a barra vira uma contagem (uma tarefa de um ou dois
+ * dias). Nessa escala o nó se perde na linha de dependência que passa atrás:
+ * o anel na cor do fundo corta a linha e devolve ao nó a leitura de "conta no
+ * fio".
+ */
+const SMALL_NODE_WIDTH = 16
 const HANDLE_WIDTH = 8
 /**
  * Largura mínima da área de clique do chip. Uma tarefa de um dia tem um chip
@@ -190,7 +204,7 @@ const MIN_HIT_WIDTH = 18
 
 /* Linhas-guia de data mostradas durante o arraste da barra. */
 /** Largura da coluna de atividades (espelha o grid do quadro). */
-const SIDE_COLUMN_WIDTH = 360
+const SIDE_COLUMN_WIDTH = 380
 /** Tempo de segurada antes de as linhas-guia aparecerem. */
 const HOLD_DELAY_MS = 200
 /** Deslocamento que já caracteriza um arraste. */
@@ -257,6 +271,7 @@ export function TimelineBoard(props: TimelineBoardProps) {
     activityNumbers,
     showDependencies,
     showAllDependencies,
+    showAfterColumn = true,
     onOpenDetails,
     onMove,
   } = props
@@ -697,7 +712,7 @@ export function TimelineBoard(props: TimelineBoardProps) {
       <div className="cg-board-inner" ref={innerRef}>
           {/* Coluna de atividades */}
           <div
-            className="cg-board-side"
+            className={'cg-board-side' + (showAfterColumn ? '' : ' cg-board-side--no-after')}
             ref={sideRef}
             onClick={(event) => {
               // O espaço vazio da coluna de atividades também desmarca.
@@ -718,7 +733,9 @@ export function TimelineBoard(props: TimelineBoardProps) {
                     "Após" do cabeçalho desalinhava das etiquetas. */}
                 <div className="cg-board-side-head">
                   <div className="cg-board-side-head-main">
-                    <span className="cg-board-side-head-title">{SIDE_HEAD_LABEL}</span>
+                    <span className="cg-board-side-head-title">
+                      {props.sideHeadLabel ?? SIDE_HEAD_LABEL}
+                    </span>
                     <div className="cg-board-side-head-tools">
                       <button
                         type="button"
@@ -740,7 +757,7 @@ export function TimelineBoard(props: TimelineBoardProps) {
                       </button>
                     </div>
                   </div>
-                  <span className="cg-board-side-head-after">Após</span>
+                  {showAfterColumn ? <span className="cg-board-side-head-after">Após</span> : null}
                 </div>
                 {fittedRows.map((row) => {
                   const isSelected = selected.has(row.id)
@@ -756,6 +773,8 @@ export function TimelineBoard(props: TimelineBoardProps) {
                       className={
                         'cg-board-row ' +
                         (row.kind === 'task' ? 'cg-board-row-task' : 'cg-board-row-subtask') +
+                        ' cg-board-row-depth-' +
+                        row.depth +
                         (isSelected ? ' cg-board-row-selected' : '')
                       }
                       style={{ height: row.height, opacity: dimmed ? 0.45 : 1 }}
@@ -817,18 +836,23 @@ export function TimelineBoard(props: TimelineBoardProps) {
                           </Tooltip>
                         </span>
                       </span>
-                      <span className="cg-board-row-after">
-                        {after.length === 0
-                          ? null
-                          : after.slice(0, 2).map((item, index) => (
-                              <span key={item.number + '-' + index} className={'cg-after-chip cg-after-chip-' + item.role}>
-                                {item.number}
-                              </span>
-                            ))}
-                        {after.length > 2 ? (
-                          <span className="cg-after-chip cg-after-chip-neutral">+{after.length - 2}</span>
-                        ) : null}
-                      </span>
+                      {showAfterColumn ? (
+                        <span className="cg-board-row-after">
+                          {after.length === 0
+                            ? null
+                            : after.slice(0, 2).map((item, index) => (
+                                <span
+                                  key={item.number + '-' + index}
+                                  className={'cg-after-chip cg-after-chip-' + item.role}
+                                >
+                                  {item.number}
+                                </span>
+                              ))}
+                          {after.length > 2 ? (
+                            <span className="cg-after-chip cg-after-chip-neutral">+{after.length - 2}</span>
+                          ) : null}
+                        </span>
+                      ) : null}
                     </div>
                   )
                 })}
@@ -1045,6 +1069,9 @@ export function TimelineBoard(props: TimelineBoardProps) {
                   // facil de acertar. Nos chips curtos, os punhos de
                   // redimensionamento encolhem para nao cobri-la.
                   const barWidth = Math.max(box.width, 3)
+                  // Nó pequeno: a pílula é quase um ponto e precisa do anel para
+                  // não se confundir com a linha que passa por trás.
+                  const isSmallNode = barWidth <= SMALL_NODE_WIDTH
                   const hitWidth = Math.max(barWidth, MIN_HIT_WIDTH)
                   const hitX = Math.max(0, box.x + barWidth / 2 - hitWidth / 2)
                   const handleWidth = Math.min(HANDLE_WIDTH, Math.max(3, barWidth / 3))
@@ -1075,6 +1102,7 @@ export function TimelineBoard(props: TimelineBoardProps) {
                         rx={barHeight / 2}
                         className={
                           'cg-bar' +
+                          (isSmallNode ? ' cg-bar-small' : '') +
                           (isSelected ? ' cg-bar-selected' : '') +
                           (isGrabbing ? ' cg-bar-grabbing' : '')
                         }

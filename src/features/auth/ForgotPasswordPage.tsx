@@ -52,7 +52,7 @@ export function ForgotPasswordPage() {
               </p>
             </div>
           </div>
-          <Button render={<Link to="/login" />} variant="outline" size="lg" className="h-9 w-full">
+          <Button nativeButton={false} render={<Link to="/login" />} variant="outline" size="lg" className="h-9 w-full">
             <ArrowLeft aria-hidden="true" />
             Voltar para o login
           </Button>
@@ -116,7 +116,7 @@ export function ForgotPasswordPage() {
           )}
         </Button>
 
-        <Button render={<Link to="/login" />} variant="ghost" size="lg" className="h-9 w-full">
+        <Button nativeButton={false} render={<Link to="/login" />} variant="ghost" size="lg" className="h-9 w-full">
           <ArrowLeft aria-hidden="true" />
           Voltar para o login
         </Button>

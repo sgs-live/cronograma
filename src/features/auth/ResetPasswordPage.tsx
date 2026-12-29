@@ -87,10 +87,10 @@ export function ResetPasswordPage() {
               segurança, os links têm validade limitada e só podem ser usados uma vez.
             </AlertDescription>
           </Alert>
-          <Button render={<Link to="/forgot-password" />} size="lg" className="h-9 w-full">
+          <Button nativeButton={false} render={<Link to="/forgot-password" />} size="lg" className="h-9 w-full">
             Solicitar novo link
           </Button>
-          <Button render={<Link to="/login" />} variant="ghost" size="lg" className="h-9 w-full">
+          <Button nativeButton={false} render={<Link to="/login" />} variant="ghost" size="lg" className="h-9 w-full">
             Voltar para o login
           </Button>
         </div>

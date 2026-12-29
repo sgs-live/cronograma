@@ -146,6 +146,22 @@ export function baseTaskColor(task: TaskRow): string {
 
 
 /**
+ * Opções das linhas da linha do tempo.
+ */
+export interface TimelineRowsOptions {
+  /**
+   * Profundidade até onde a linha ainda é "tarefa" (barra alta e cor própria).
+   * A partir daí a linha vira "subtarefa" (barra fina, tom claro da linha
+   * de cima).
+   *
+   * No cronograma específico vale 0: a tarefa abre a linha e a subtarefa vem
+   * abaixo. Na composição vale 1: o cronograma é a linha de fora, a
+   * atividade é a linha de tarefa e a subtarefa dela vem abaixo.
+   */
+  taskDepth?: number
+}
+
+/**
  * Linhas da linha do tempo.
  *
  * Cada tarefa (nível 0) abre uma linha com a sua barra; as subtarefas vêm
@@ -156,7 +172,9 @@ export function buildTimelineRows(
   tasks: TaskRow[],
   collapsedIds: ReadonlySet<string> = new Set<string>(),
   visibleIds?: ReadonlySet<string>,
+  options: TimelineRowsOptions = {},
 ): TimelineRow[] {
+  const taskDepth = options.taskDepth ?? 0
   const ranges = computeEffectiveRanges(tasks)
   // Números das atividades reais (os agrupamentos ficam sem número).
   const numbers = buildActivityNumbers(tasks)
@@ -198,9 +216,12 @@ export function buildTimelineRows(
   }
   roots.sort((a, b) => a.position - b.position || a.created_at.localeCompare(b.created_at))
 
-  const visit = (task: TaskRow, depth: number, baseColor: string) => {
+  const visit = (task: TaskRow, depth: number, parentColor: string) => {
     const range = ranges.get(task.id)
-    const isTask = depth === 0
+    // Até a profundidade de tarefa, a linha tem cor própria e barra alta;
+    // abaixo dela, herda o tom claro da linha de cima.
+    const isTask = depth <= taskDepth
+    const color = isTask ? baseTaskColor(task) : lightenColor(parentColor)
     rows.push({
       id: task.id,
       number: numbers.get(task.id) ?? 0,
@@ -208,8 +229,8 @@ export function buildTimelineRows(
       task,
       depth,
       title: task.name,
-      color: isTask ? baseColor : lightenColor(baseColor),
-      groupColor: baseColor,
+      color,
+      groupColor: isTask ? color : parentColor,
       // Sobre a barra da tarefa ficam os setores, um por etiqueta.
       labels: isTask ? splitNames(task.sector_name) : [],
       start: range?.start ?? task.start_date,
@@ -221,7 +242,7 @@ export function buildTimelineRows(
     })
     if (collapsedIds.has(task.id)) return
     for (const child of visibleChildrenOf(task.id)) {
-      visit(child, depth + 1, baseColor)
+      visit(child, depth + 1, color)
     }
   }
 
@@ -389,6 +410,38 @@ export function xOfEnd(scale: TimelineScale, iso: string): number {
 /** Divisórias de semana dentro de um mês (W1..W4). */
 export function weekDividers(month: TimelineMonth): number[] {
   return [1, 2, 3].map((index) => month.x + (index / 4) * month.width)
+}
+
+/**
+ * Começo da coluna de semana (W1..W4) que contém a data.
+ *
+ * O quadro divide cada mês em quatro colunas de largura igual: a semana da
+ * data é a que começa no dia 1, 8, 15 ou 22 do mês (ajustado ao tamanho do
+ * mês). Encaixar a data no começo da coluna deixa a barra alinhada com a
+ * divisória da grade.
+ */
+export function startOfTimelineWeek(iso: string): string {
+  const [year, month, day] = iso.split('-').map(Number)
+  const days = daysInMonth(year, month)
+  const week = Math.min(3, Math.floor(((day - 1) / days) * 4))
+  const startDay = Math.floor((week * days) / 4) + 1
+  return year + '-' + String(month).padStart(2, '0') + '-' + String(startDay).padStart(2, '0')
+}
+
+/**
+ * Último dia da coluna de semana (W1..W4) que contém a data.
+ *
+ * O fim é inclusivo, como o período das linhas do quadro.
+ */
+export function endOfTimelineWeek(iso: string): string {
+  const [year, month, day] = iso.split('-').map(Number)
+  const days = daysInMonth(year, month)
+  const week = Math.min(3, Math.floor(((day - 1) / days) * 4))
+  if (week < 3) {
+    const nextStart = Math.floor(((week + 1) * days) / 4) + 1
+    return year + '-' + String(month).padStart(2, '0') + '-' + String(nextStart - 1).padStart(2, '0')
+  }
+  return year + '-' + String(month).padStart(2, '0') + '-' + String(days).padStart(2, '0')
 }
 
 /**
@@ -634,6 +687,8 @@ const ROUTE_DEFAULT_CLEARANCE = 4
 const ROUTE_DEFAULT_LANE_GAP = 6
 const ROUTE_DEFAULT_BEND_PENALTY = 24
 const ROUTE_DEFAULT_CROSSING_PENALTY = 180
+/** Custo do ultimo recurso: o elo desenhado sem trilho livre. */
+const ROUTE_FALLBACK_PENALTY = 400
 const ROUTE_BRIDGE_GAP = 6
 const ROUTE_PORT_STEP = 3
 /** Peso do A*: acima de 1 encontra a rota livre muito mais rápido, com pouco custo extra. */
@@ -1877,6 +1932,42 @@ export function routeDependencyPaths(
     return null
   }
 
+  /**
+   * Rede de seguranca final do roteamento.
+   *
+   * Quando nenhum trilho livre sobra (nem com ponte), o elo ainda e
+   * desenhado: sai pela direita da origem, desce no trilho da chegada e entra
+   * pela esquerda do destino. Onde ele cruza outro elo, o corte em ponte abre
+   * o vao. Uma dependencia que some do quadro e pior do que um elo cruzado.
+   */
+  const fallbackCandidate = (plan: LinkPlan): RouteCandidate | null => {
+    const freePorts = (ports: RoutePort[]): RoutePort[] => {
+      const free = ports.filter((port) => !usedPorts.has(port.key))
+      return free.length > 0 ? free : ports
+    }
+    const sourcePorts = freePorts([...portsOf(plan.source, 'R'), ...portsOf(plan.source, 'B')])
+    const targetPorts = freePorts([...portsOf(plan.target, 'L', true), ...portsOf(plan.target, 'T')])
+    for (const srcPort of sourcePorts) {
+      for (const tgtPort of targetPorts) {
+        const startStub = nodeAt(srcPort.sx, srcPort.sy)
+        const endStub = nodeAt(tgtPort.sx, tgtPort.sy)
+        const corner = nodeAt(tgtPort.sx, srcPort.sy)
+        if (startStub < 0 || endStub < 0 || corner < 0) continue
+        const nodes: number[] = []
+        const push = (node: number): void => {
+          if (nodes[nodes.length - 1] !== node) nodes.push(node)
+        }
+        for (const node of gridNodesBetween(srcPort.px, srcPort.py, srcPort.sx, srcPort.sy)) push(node)
+        push(corner)
+        for (const node of gridNodesBetween(tgtPort.sx, tgtPort.sy, tgtPort.px, tgtPort.py)) push(node)
+        if (nodes.length < 2) continue
+        const crossings = nodes.filter((node) => usedNode[node] === 1)
+        return buildCandidate(nodes, crossings, srcPort, tgtPort, ROUTE_FALLBACK_PENALTY, 'fallback')
+      }
+    }
+    return null
+  }
+
   const sortedPlans = [...plans].sort((a, b) => a.orderKey - b.orderKey || a.request.id.localeCompare(b.request.id))
 
   for (const plan of sortedPlans) {
@@ -1920,6 +2011,12 @@ export function routeDependencyPaths(
         }
         if (chosen) break
       }
+    }
+    if (!chosen) {
+      // Rede de seguranca: o elo e desenhado mesmo sem trilho livre, com vao
+      // onde cruza outro elo. Dependencia que some do quadro e pior do que
+      // elo cruzado.
+      chosen = fallbackCandidate(plan)
     }
     if (!chosen) continue
 

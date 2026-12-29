@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mock — Composição: faixa de cronogramas sob o header</title>
+<style>
+  :root {
+    --background: #0e2137;
+    --card: #163754;
+    --card-foreground: #eaf1f8;
+    --primary: #3e9bd4;
+    --primary-foreground: #06192b;
+    --muted-foreground: #8496a5;
+    --accent: #1d5d8e;
+    --border: #1b4c74;
+    --cg-surface: #163754;
+    --cg-grid: #1d5d8e;
+    --cg-text: #eaf1f8;
+    --cg-text-muted: #8496a5;
+    --cg-head: #f2f6fb;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--background);
+    color: var(--card-foreground);
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    font-size: 14px;
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  /* ---------- Header do aplicativo ---------- */
+  .app-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    height: 56px;
+    padding: 0 1.5rem;
+    border-bottom: 1px solid var(--border);
+    background: rgba(14, 33, 55, 0.9);
+    backdrop-filter: blur(8px);
+    flex: none;
+  }
+  .brand { display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
+  .icon-btn {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 28px; height: 28px; border-radius: 6px;
+    color: var(--muted-foreground); background: transparent; border: 0; cursor: pointer;
+  }
+  .icon-btn:hover { background: rgba(255,255,255,.07); color: var(--card-foreground); }
+  .title { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; margin: 0; white-space: nowrap; }
+  .badge {
+    display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px;
+    font-size: 11px; font-weight: 600; background: var(--primary); color: var(--primary-foreground);
+  }
+  .actions { display: flex; align-items: center; gap: 0.5rem; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 0.4rem;
+    height: 32px; padding: 0 12px; border-radius: 8px; cursor: pointer;
+    font-size: 13px; font-weight: 500; border: 1px solid transparent;
+    background: var(--primary); color: var(--primary-foreground);
+  }
+  .btn.outline { background: transparent; border-color: var(--border); color: var(--card-foreground); }
+  .btn.ghost { background: transparent; color: var(--muted-foreground); }
+  .btn:hover { filter: brightness(1.08); }
+  .user { display: flex; align-items: center; gap: 0.5rem; }
+  .avatar {
+    width: 32px; height: 32px; border-radius: 999px; display: grid; place-items: center;
+    background: rgba(62,155,212,.14); color: var(--primary); font-size: 11px; font-weight: 700;
+  }
+  .user small { display: block; color: var(--muted-foreground); font-size: 11px; }
+
+  /* ---------- Página ---------- */
+  .page { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 12px 16px 16px; gap: 12px; }
+
+  /* ---------- Faixa compacta de cronogramas ---------- */
+  .strip {
+    flex: none; display: flex; align-items: center; gap: 6px;
+    padding: 4px 6px; border: 1px solid var(--border); border-radius: 9px;
+    background: var(--card);
+    overflow-x: auto; scrollbar-width: thin;
+  }
+  .pill {
+    display: inline-flex; align-items: center; gap: 5px; flex: none;
+    padding: 3px 4px 3px 7px; border: 1px solid var(--border); border-radius: 7px;
+    background: rgba(30,74,125,.28);
+  }
+  .pill.is-hidden { opacity: .45; }
+  .swatch { width: 14px; height: 14px; border-radius: 4px; border: 1px solid rgba(0,0,0,.35); flex: none; cursor: pointer; padding: 0; }
+  .pill-name { font-size: 13px; font-weight: 500; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pill-count { font-size: 10px; color: var(--muted-foreground); }
+  .pill-tools { display: inline-flex; align-items: center; gap: 1px; margin-left: 2px; }
+  .mini {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 20px; height: 20px; border-radius: 4px; border: 0; background: transparent;
+    color: var(--muted-foreground); cursor: pointer; font-size: 11px;
+  }
+  .mini:hover { background: rgba(255,255,255,.08); color: var(--card-foreground); }
+  .mini.danger:hover { color: #f87171; }
+  .mini[disabled] { opacity: .3; cursor: default; }
+  .divider { width: 1px; height: 20px; background: var(--border); flex: none; }
+  .hint { display: none; }
+
+  /* ---------- Quadro ---------- */
+  .board-card { flex: 1; min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--card); }
+  .board-toolbar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border-bottom: 1px solid rgba(29,93,142,.5); }
+  .board { flex: 1; min-height: 0; display: flex; }
+  .side { width: 360px; flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--cg-grid); background: var(--cg-surface); }
+  .side-head {
+    display: grid; grid-template-columns: 34px 1fr; align-items: center;
+    height: 56px; padding: 0 12px; border-bottom: 1px solid rgba(29,93,142,.5);
+  }
+  .side-title { font-weight: 600; font-size: 13px; color: var(--cg-head); }
+  .row { display: grid; grid-template-columns: 34px 1fr; align-items: center; padding: 0 12px; border-bottom: 1px solid rgba(29,93,142,.28); }
+  .row .num { font-size: 11px; font-weight: 600; color: var(--cg-text-muted); text-align: right; padding-right: 8px; }
+  .row .name { display: flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 500; }
+  .chev { width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; color: var(--cg-text-muted); }
+  .timeline { flex: 1; min-width: 0; overflow: hidden; background: var(--cg-surface); }
+  .scale { display: flex; flex-direction: column; }
+  .scale-months { display: flex; height: 30px; }
+  .scale-months div { flex: 1; display: grid; place-items: center; font-size: 13px; font-weight: 600; border-right: 1px solid rgba(29,93,142,.35); }
+  .scale-weeks { display: flex; height: 26px; }
+  .scale-weeks div { flex: 1; display: grid; place-items: center; font-size: 11px; font-weight: 600; color: var(--cg-text-muted); border-right: 1px solid rgba(29,93,142,.35); }
+  .rows-area { position: relative; height: calc(100% - 56px); }
+  .row-line { position: absolute; left: 0; right: 0; height: 1px; background: rgba(29,93,142,.35); }
+  .bar { position: absolute; height: 16px; border-radius: 8px; }
+  .bar-label { position: absolute; font-size: 10px; font-weight: 600; color: #fff; top: 50%; transform: translateY(-50%); }
+  .hidden-note { position: absolute; inset: 0; display: grid; place-items: center; font-size: 13px; color: var(--muted-foreground); }
+</style>
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand">
+      <button class="icon-btn" title="Voltar para os cronogramas" aria-label="Voltar para os cronogramas">←</button>
+      <h1 class="title">MLE e Renajud Restrição</h1>
+      <span class="badge">Proprietário</span>
+    </div>
+    <div class="actions">
+      <button class="btn outline">✎ Editar dados</button>
+      <button class="btn">⚭ Compartilhar</button>
+      <div class="user">
+        <span class="avatar">DP</span>
+        <span>dpestilli<small>Proprietário</small></span>
+      </div>
+    </div>
+  </header>
+
+  <main class="page">
+    <!-- ============ FAIXA COMPACTA (novo) ============ -->
+    <div class="strip" id="strip">
+      <div class="pill" data-id="mle">
+        <input class="swatch" type="color" value="#2563eb" aria-label="Cor do MLE" />
+        <span class="pill-name">MLE</span>
+        <span class="pill-count">65</span>
+        <span class="pill-tools">
+          <button class="mini" title="Mover para cima">▲</button>
+          <button class="mini" title="Mover para baixo">▼</button>
+          <button class="mini" title="Abrir cronograma original">↗</button>
+          <button class="mini" data-act="eye" title="Ocultar temporariamente">👁</button>
+          <button class="mini danger" data-act="remove" title="Remover da composição">✕</button>
+        </span>
+      </div>
+      <div class="pill" data-id="ren">
+        <input class="swatch" type="color" value="#16a34a" aria-label="Cor do Renajud Restrição" />
+        <span class="pill-name">Renajud Restrição</span>
+        <span class="pill-count">32</span>
+        <span class="pill-tools">
+          <button class="mini" title="Mover para cima">▲</button>
+          <button class="mini" title="Mover para baixo">▼</button>
+          <button class="mini" title="Abrir cronograma original">↗</button>
+          <button class="mini" data-act="eye" title="Ocultar temporariamente">👁</button>
+          <button class="mini danger" data-act="remove" title="Remover da composição">✕</button>
+        </span>
+      </div>
+      <div class="divider"></div>
+      <button class="btn outline" id="add">+ Adicionar cronograma</button>
+    </div>
+
+    <!-- ============ QUADRO ============ -->
+    <div class="board-card">
+      <div class="board-toolbar">
+        <span></span>
+        <div class="actions">
+          <button class="btn outline">⟷ Dependências</button>
+          <button class="btn outline">≡ Hoje</button>
+          <button class="btn outline">▦ Grade</button>
+          <button class="btn outline" title="Tela cheia">⛶</button>
+        </div>
+      </div>
+      <div class="board">
+        <div class="side">
+          <div class="side-head"><span class="side-title">Cronogramas/Tarefas</span></div>
+          <div class="row" data-row="mle" style="height: 47px;"><span class="num"></span><span class="name"><span class="chev">›</span>MLE</span></div>
+          <div class="row" data-row="ren" style="height: 47px;"><span class="num"></span><span class="name"><span class="chev">›</span>Renajud Restrição</span></div>
+        </div>
+        <div class="timeline">
+          <div class="scale">
+            <div class="scale-months">
+              <div>Setembro</div><div>Outubro</div><div>Novembro</div><div>Dezembro</div>
+              <div>Janeiro</div><div>Fevereiro</div><div>Março</div><div>Abril</div>
+            </div>
+            <div class="scale-weeks" id="weeks"></div>
+          </div>
+          <div class="rows-area" id="area"></div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+<script>
+  // Grade de semanas (W1..W4) de 8 meses
+  const weeks = document.getElementById('weeks')
+  for (let m = 0; m < 8; m++) for (let w = 1; w <= 4; w++) {
+    const d = document.createElement('div')
+    d.textContent = 'W' + w
+    weeks.appendChild(d)
+  }
+
+  const area = document.getElementById('area')
+  function draw() {
+    area.innerHTML = ''
+    const monthW = area.clientWidth / 8
+    const weekW = monthW / 4
+    const rows = [
+      { id: 'mle', top: 15, color: '#2563eb', from: 3 * weekW, to: area.clientWidth, progress: 0.45 },
+      { id: 'ren', top: 62, color: '#16a34a', from: monthW + weekW, to: 6 * monthW + 2 * weekW, progress: 0.3 },
+    ]
+    for (const row of rows) {
+      const el = document.querySelector('[data-row="' + row.id + '"]')
+      if (!el || el.dataset.hidden === '1') continue
+      const line = document.createElement('div')
+      line.className = 'row-line'
+      line.style.top = (row.top + 24) + 'px'
+      area.appendChild(line)
+      const bar = document.createElement('div')
+      bar.className = 'bar'
+      bar.style.left = row.from + 'px'
+      bar.style.width = Math.max(0, row.to - row.from) + 'px'
+      bar.style.top = row.top + 'px'
+      bar.style.background = row.color + '59'
+      area.appendChild(bar)
+      const done = document.createElement('div')
+      done.className = 'bar'
+      done.style.left = row.from + 'px'
+      done.style.width = Math.max(0, (row.to - row.from) * row.progress) + 'px'
+      done.style.top = row.top + 'px'
+      done.style.background = row.color
+      area.appendChild(done)
+    }
+  }
+  draw()
+  window.addEventListener('resize', draw)
+
+  // Interações da faixa (para validar o comportamento)
+  const strip = document.getElementById('strip')
+  strip.addEventListener('click', (event) => {
+    const pill = event.target.closest('.pill')
+    if (!pill) return
+    const act = event.target.dataset.act
+    if (act === 'eye') {
+      const row = document.querySelector('[data-row="' + pill.dataset.id + '"]')
+      const hidden = row.dataset.hidden === '1'
+      row.dataset.hidden = hidden ? '0' : '1'
+      row.style.visibility = hidden ? 'visible' : 'hidden'
+      pill.classList.toggle('is-hidden', !hidden)
+    }
+    if (act === 'remove') pill.remove()
+  })
+  strip.addEventListener('click', (event) => {
+    const pill = event.target.closest('.pill')
+    if (!pill) return
+    if (event.target.title === 'Mover para cima' && pill.previousElementSibling) {
+      pill.parentNode.insertBefore(pill, pill.previousElementSibling)
+    }
+    if (event.target.title === 'Mover para baixo' && pill.nextElementSibling) {
+      pill.parentNode.insertBefore(pill.nextElementSibling, pill)
+    }
+  })
+  document.getElementById('add').addEventListener('click', () => {
+    const pill = document.createElement('div')
+    pill.className = 'pill'
+    pill.dataset.id = 'novo'
+    pill.innerHTML = '<input class="swatch" type="color" value="#7c3aed" /><span class="pill-name">Novo cronograma</span><span class="pill-count">0</span>' +
+      '<span class="pill-tools">' +
+      '<button class="mini" title="Mover para cima">▲</button><button class="mini" title="Mover para baixo">▼</button>' +
+      '<button class="mini" title="Abrir cronograma original">↗</button>' +
+      '<button class="mini" data-act="eye" title="Ocultar temporariamente">👁</button>' +
+      '<button class="mini danger" data-act="remove" title="Remover da composição">✕</button></span>'
+    strip.insertBefore(pill, strip.querySelector('.divider'))
+  })
+</script>
+</body>
+</html>

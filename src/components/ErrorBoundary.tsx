@@ -10,6 +10,18 @@ interface ErrorBoundaryState {
   hasError: boolean
 }
 
+/**
+ * Falha ao carregar uma rota sob demanda: o import dinâmico quebra quando o
+ * pré-bundle do Vite está desatualizado (504 "Outdated Optimize Dep") ou quando
+ * o chunk salvo no navegador não existe mais.
+ */
+const CHUNK_LOAD_ERROR_RE =
+  /failed to fetch dynamically imported module|importing a module script failed|error loading dynamically imported module/i
+
+/** Evita ciclo infinito de recarregamento: no máximo um reload por janela. */
+const CHUNK_RELOAD_KEY = 'cronograma:chunk-reload-at'
+const CHUNK_RELOAD_COOLDOWN_MS = 10_000
+
 /** Captura erros inesperados de renderização e oferece recuperação amigável. */
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   state: ErrorBoundaryState = { hasError: false }
@@ -20,6 +32,13 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error('Erro não tratado na interface:', error, info)
+
+    // Um reload limpo recarrega o chunk com o pré-bundle atualizado do Vite.
+    if (!CHUNK_LOAD_ERROR_RE.test(error.message)) return
+    const lastReload = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) ?? 0)
+    if (Date.now() - lastReload < CHUNK_RELOAD_COOLDOWN_MS) return
+    sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()))
+    window.location.reload()
   }
 
   render() {

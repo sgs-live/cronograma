@@ -647,7 +647,7 @@ export function SchedulePage() {
       <div className="mx-auto max-w-lg space-y-4 py-12 text-center">
         <h1 className="font-heading text-xl font-semibold">Cronograma não encontrado</h1>
         <p className="text-sm text-muted-foreground">O cronograma pode ter sido excluído ou o endereço está incorreto.</p>
-        <Button render={<Link to="/" />} variant="outline">
+        <Button nativeButton={false} render={<Link to="/" />} variant="outline">
           <ArrowLeft aria-hidden="true" />
           Voltar para o dashboard
         </Button>
@@ -660,7 +660,7 @@ export function SchedulePage() {
       <div className="mx-auto max-w-lg space-y-4 py-12 text-center">
         <h1 className="font-heading text-xl font-semibold">Não foi possível abrir o cronograma</h1>
         <p className="text-sm text-muted-foreground">{loadError ?? 'Erro inesperado ao carregar os dados.'}</p>
-        <Button render={<Link to="/" />} variant="outline">
+        <Button nativeButton={false} render={<Link to="/" />} variant="outline">
           <ArrowLeft aria-hidden="true" />
           Voltar para o dashboard
         </Button>
