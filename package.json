@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "tsx scripts/check-domain.ts",
+    "deploy": "node scripts/deploy-pages.mjs",
     "check": "npm run lint && npm run build && npm test"
   },
   "dependencies": {
