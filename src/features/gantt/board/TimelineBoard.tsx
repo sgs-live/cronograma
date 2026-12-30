@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight, FoldVertical, UnfoldVertical } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, FoldVertical, UnfoldVertical } from 'lucide-react'
 import {
   Tooltip,
   TooltipPopup,
@@ -15,17 +15,24 @@ import {
   type DependencyPath,
   type DependencyRouteRequest,
   type DependencyView,
+  type TimelineLevel,
   type TimelineRow,
   type TimelineScale,
+  type TimelineSlot,
+  type TimelineWindow,
   TIMELINE_RIGHT_PADDING,
   buildTimelineScale,
+  buildTimelineSlots,
+  cameraBetween,
   routeDependencyPaths,
   dayIndex,
   dateFromDayIndex,
   fitTimelineRows,
+  rowsInWindow,
   softTintColor,
-  xOfDate,
-  xOfEnd,
+  timelineCamera,
+  weekWindowForBlock,
+  xInCamera,
 } from '@/domain/timeline'
 import type { ChainRole } from '@/domain/dependencies'
 import {
@@ -181,6 +188,23 @@ export interface TimelineBoardProps {
    * necessária: a comparação entre cronogramas não depende dela.
    */
   showAfterColumn?: boolean
+  /**
+   * As linhas que são agrupamentos (na composição, os cronogramas).
+   *
+   * Um agrupamento aberto não desenha o seu chip: quem fala são as atividades
+   * dele. A linha passa a ser uma divisória, e o nome do agrupamento ganha
+   * a cor e a fonte de seção, para separar um cronograma do outro.
+   */
+  groupIds?: ReadonlySet<string>
+  /**
+   * Avisa a mudança de nível da visualização (a linha do tempo, um mês, uma
+   * semana).
+   *
+   * A página usa o aviso para ligar sozinha as divisórias das semanas ao
+   * entrar no mês ou na semana — elas ajudam a ler as duas, e o botão
+   * continua valendo para quem quiser desligá-las.
+   */
+  onLevelChange?: (level: TimelineLevel) => void
 }
 
 const MONTH_HEADER_HEIGHT = 30
@@ -214,6 +238,13 @@ const DRAG_THRESHOLD_PX = 4
  * Dentro dela, o segundo clique abre o editor; fora dela, desmarca a linha.
  */
 const DOUBLE_CLICK_MS = 500
+/**
+ * Duração da animação de troca de janela (a linha do tempo, um mês, uma
+ * semana).
+ *
+ * Com o movimento reduzido do sistema, a troca é instantânea.
+ */
+const WINDOW_ANIM_MS = 450
 /**
  * Largura reservada para a barra de rolagem vertical do grafico. Ela fica
  * sempre reservada (`scrollbar-gutter`), para que a largura medida nao
@@ -253,7 +284,20 @@ interface RowBox {
   width: number
   y: number
   height: number
+  /** A opacidade da linha (as que saem de cena se apagam). */
+  opacity: number
   row: TimelineRow
+}
+
+/** O movimento reduzido do sistema: a troca de janela é instantânea. */
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || !window.matchMedia) return false
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+/** A suavização da animação: entra e sai sem pressa. */
+function easeInOutCubic(t: number): number {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
 }
 
 /**
@@ -274,6 +318,7 @@ export function TimelineBoard(props: TimelineBoardProps) {
     showAfterColumn = true,
     onOpenDetails,
     onMove,
+    onLevelChange,
   } = props
   const [drag, setDrag] = useState<DragState | null>(null)
   const dragRef = useRef<DragState | null>(null)
@@ -295,8 +340,32 @@ export function TimelineBoard(props: TimelineBoardProps) {
   // Rolagem do quadro: as linhas-guia acompanham o conteúdo visível.
   const [scrollPos, setScrollPos] = useState({ left: 0, top: 0 })
   const guidesVisibleRef = useRef(false)
+  // A pilha de janelas: a linha do tempo, um mês, uma semana. A pilha é o
+  // caminho de volta (cada nível empilha o anterior).
+  const [windows, setWindows] = useState<TimelineWindow[]>([{ level: 'months', key: null }])
+  // A animação em curso entre duas janelas.
+  const [transition, setTransition] = useState<{
+    from: TimelineWindow
+    to: TimelineWindow
+    startedAt: number
+    /** A rolagem no começo da animação (a janela entra pela esquerda). */
+    scroll: number
+  } | null>(null)
+  // O progresso da animação (0 = na janela de origem, 1 = na de destino).
+  const [progress, setProgress] = useState(1)
 
   const selected = useMemo(() => new Set(selectedIds), [selectedIds])
+
+  /**
+   * O agrupamento (o cronograma na composição) está aberto?
+   *
+   * Aberto é o mesmo que "não recolhido": as atividades dele estão na tela.
+   */
+  const isOpenGroup = useCallback(
+    (row: TimelineRow): boolean =>
+      Boolean(props.groupIds?.has(row.id)) && !collapsedIds.has(row.id),
+    [collapsedIds, props.groupIds],
+  )
 
   // Ultimo clique em uma atividade: distingue o segundo clique do duplo.
   const lastClickRef = useRef<{ id: string; at: number } | null>(null)
@@ -356,6 +425,33 @@ export function TimelineBoard(props: TimelineBoardProps) {
     [alignChartToColumn, noteClick, props, selected],
   )
 
+  /**
+   * A animação da troca de janela: a câmera caminha da janela de origem
+   * para a de destino e a rolagem volta ao começo (a janela entra pela
+   * esquerda).
+   */
+  useEffect(() => {
+    if (!transition) return
+    let frame = 0
+    const step = (now: number) => {
+      const raw = Math.min(1, (now - transition.startedAt) / WINDOW_ANIM_MS)
+      const eased = easeInOutCubic(raw)
+      setProgress(eased)
+      const timeline = timelineRef.current
+      if (timeline && transition.scroll > 0) {
+        timeline.scrollLeft = transition.scroll * (1 - eased)
+      }
+      if (raw < 1) {
+        frame = requestAnimationFrame(step)
+      } else {
+        setProgress(1)
+        setTransition(null)
+      }
+    }
+    frame = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(frame)
+  }, [transition])
+
   // Espelho do estado das linhas-guia para o handler de rolagem.
   useEffect(() => {
     guidesVisibleRef.current = guidesVisible
@@ -389,38 +485,241 @@ export function TimelineBoard(props: TimelineBoardProps) {
     return () => observer.disconnect()
   }, [])
 
-  // Linhas: crescem até ocuparem a altura disponível; acima do limite, rolam.
-  const fittedRows = useMemo(
-    () => fitTimelineRows(rows, viewport.height - HEADER_HEIGHT),
-    [rows, viewport.height],
-  )
-  // Meses: dividem a largura disponível; acima do limite, a linha do tempo rola.
+  // A largura disponível: a escala e a câmera dependem dela.
   // A margem de 2px evita que o conteúdo ultrapasse a área por fração de pixel
   // (o que faria a barra de rolagem horizontal oscilar).
-  const scale = useMemo(
-    () => buildTimelineScale(fittedRows, Math.max(0, viewport.width - 2)),
-    [fittedRows, viewport.width],
-  )
+  const availableWidth = Math.max(0, viewport.width - 2)
+  // Meses: dividem a largura disponível; acima do limite, a linha do tempo rola.
+  // A escala é sempre a da linha do tempo inteira: focar um mês ou uma
+  // semana é olhar a mesma base de outro jeito, não trocar a base.
+  const scale = useMemo(() => buildTimelineScale(rows, availableWidth), [rows, availableWidth])
 
+  // A janela exibida e a janela de origem da animação.
+  const currentWindow = windows[windows.length - 1]
+  const fromWindow = transition ? transition.from : currentWindow
+
+  // A câmera: como a linha do tempo-base é projetada no canvas. Na animação,
+  // ela caminha da janela de origem para a de destino.
+  const camera = useMemo(() => {
+    const to = timelineCamera(scale, currentWindow, availableWidth)
+    if (!transition) return to
+    const from = timelineCamera(scale, fromWindow, availableWidth)
+    return cameraBetween(from, to, progress)
+  }, [scale, currentWindow, fromWindow, availableWidth, transition, progress])
+
+  // Linhas: crescem até ocuparem a altura disponível; acima do limite, rolam.
+  // Na animação, as linhas que não pertencem à janela saem de cena (a altura
+  // vai a zero) e as que entram tomam o lugar delas.
+  const rowLayout = useMemo(() => {
+    const height = Math.max(0, viewport.height - HEADER_HEIGHT)
+    const fromIds = new Set(rowsInWindow(scale, rows, fromWindow))
+    const toIds = new Set(rowsInWindow(scale, rows, currentWindow))
+    const heightsFrom = new Map(
+      fitTimelineRows(
+        rows.filter((row) => fromIds.has(row.id)),
+        height,
+      ).map((row) => [row.id, row.height]),
+    )
+    const heightsTo = new Map(
+      fitTimelineRows(
+        rows.filter((row) => toIds.has(row.id)),
+        height,
+      ).map((row) => [row.id, row.height]),
+    )
+    const items: { row: TimelineRow; y: number; height: number; opacity: number }[] = []
+    let y = 0
+    for (const row of rows) {
+      const inFrom = fromIds.has(row.id)
+      const inTo = toIds.has(row.id)
+      const from = inFrom ? heightsFrom.get(row.id) ?? 0 : 0
+      const to = inTo ? heightsTo.get(row.id) ?? 0 : 0
+      const item = {
+        row,
+        y,
+        height: from + (to - from) * progress,
+        opacity: (inFrom ? 1 : 0) + ((inTo ? 1 : 0) - (inFrom ? 1 : 0)) * progress,
+      }
+      items.push(item)
+      y += item.height
+    }
+    return { items, totalHeight: y }
+  }, [scale, rows, fromWindow, currentWindow, viewport.height, progress])
+
+  // Os rótulos do cabeçalho: os da janela de origem saem de cena enquanto os
+  // da janela de destino entram.
+  const headerSlots = useMemo(() => {
+    const toSlots = buildTimelineSlots(scale, camera, currentWindow)
+    if (!transition) return toSlots.map((slot) => ({ ...slot, opacity: 1 }))
+    const fromSlots = buildTimelineSlots(scale, camera, fromWindow)
+    return [
+      ...fromSlots.map((slot) => ({ ...slot, key: 'de-' + slot.key, opacity: 1 - progress })),
+      ...toSlots.map((slot) => ({ ...slot, key: 'para-' + slot.key, opacity: progress })),
+    ]
+  }, [scale, camera, currentWindow, fromWindow, transition, progress])
+
+  // A grade vertical espelha o cabeçalho: os separadores saem dos mesmos
+  // rótulos, e por isso andam junto com eles na troca de janela.
+  const gridLines = useMemo(() => {
+    const lines: { key: string; x: number; opacity: number }[] = []
+    for (const slot of headerSlots) {
+      if (slot.row === 0) {
+        if (!props.showColumnLines) continue
+        lines.push({ key: 'mes-' + slot.key, x: slot.x, opacity: slot.opacity })
+        continue
+      }
+      // As semanas (ou os dias) só são separadas depois da primeira.
+      if (!props.showColumnLines || !props.showWeekLines) continue
+      if (slot.firstInGroup) continue
+      lines.push({ key: 'grade-' + slot.key, x: slot.x, opacity: slot.opacity * 0.35 })
+    }
+    return lines
+  }, [headerSlots, props.showColumnLines, props.showWeekLines])
+
+  // As barras: a posição vem da câmera, e as que saem da janela são
+  // cortadas nas bordas (sem perder a parte visível).
   const { boxes, totalHeight } = useMemo(() => {
     const list: RowBox[] = []
-    let y = 0
-    for (const row of fittedRows) {
+    for (const item of rowLayout.items) {
+      const row = item.row
       const start = row.start
       const end = row.end
-      const x = start ? xOfDate(scale, start) : 0
-      const width = start && end ? xOfEnd(scale, end) - x : 0
-      list.push({ id: row.id, x, width, y, height: row.height, row })
-      y += row.height
+      const x = start ? xInCamera(scale, camera, start) : 0
+      const endX =
+        start && end ? xInCamera(scale, camera, dateFromDayIndex(dayIndex(end) + 1)) : x
+      list.push({
+        id: row.id,
+        x,
+        width: Math.max(0, endX - x),
+        y: item.y,
+        height: item.height,
+        opacity: item.opacity,
+        row,
+      })
     }
-    return { boxes: list, totalHeight: y }
-  }, [fittedRows, scale])
+    return { boxes: list, totalHeight: rowLayout.totalHeight }
+  }, [rowLayout, scale, camera])
 
   const boxById = useMemo(() => new Map(boxes.map((box) => [box.id, box])), [boxes])
 
   // Respiro à direita: o desenho do gráfico termina antes da borda, para que a
   // barra e o ponto de dependência não fiquem cortados.
-  const contentWidth = scale.width + TIMELINE_RIGHT_PADDING
+  // Na janela de um mês ou de uma semana, o conteúdo é a própria largura
+  // disponível (a janela ocupa o canvas inteiro); na linha do tempo
+  // inteira, é a escala dos meses, que rola quando há mais de oito.
+  const contentWidth = useMemo(() => {
+    const whole = scale.width + TIMELINE_RIGHT_PADDING
+    const focused = availableWidth
+    // Durante a animação a largura não muda: a barra de rolagem não pode
+    // aparecer e sumir no meio do caminho.
+    if (transition) return fromWindow.level === 'months' ? whole : focused
+    return currentWindow.level === 'months' ? whole : focused
+  }, [scale.width, availableWidth, transition, fromWindow.level, currentWindow.level])
+
+  /**
+   * Abre uma janela: um mês, uma semana. A janela nova empilha a anterior,
+   * e é o caminho de volta (Esc, o rótulo de contexto).
+   */
+  const openWindow = useCallback(
+    (target: TimelineWindow) => {
+      const current = windows[windows.length - 1]
+      if (current.level === target.level && current.key === target.key) return
+      const timeline = timelineRef.current
+      // Trocar de semana substitui a janela atual; descer um nível empilha
+      // (e é a pilha que guarda o caminho de volta).
+      const next =
+        current.level === target.level
+          ? [...windows.slice(0, -1), target]
+          : [...windows, target]
+      setWindows(next)
+      // Com o movimento reduzido, a troca é instantânea.
+      if (prefersReducedMotion()) {
+        setTransition(null)
+        setProgress(1)
+        return
+      }
+      setTransition({
+        from: current,
+        to: target,
+        startedAt: performance.now(),
+        scroll: timeline ? timeline.scrollLeft : 0,
+      })
+      setProgress(0)
+    },
+    [windows],
+  )
+
+  /** Volta um nível da visualização. */
+  const closeWindow = useCallback(() => {
+    if (windows.length <= 1) return
+    const current = windows[windows.length - 1]
+    const previous = windows[windows.length - 2]
+    const timeline = timelineRef.current
+    setWindows(windows.slice(0, -1))
+    if (prefersReducedMotion()) {
+      setTransition(null)
+      setProgress(1)
+      return
+    }
+    setTransition({
+      from: current,
+      to: previous,
+      startedAt: performance.now(),
+      scroll: timeline ? timeline.scrollLeft : 0,
+    })
+    setProgress(0)
+  }, [windows])
+
+  /** Clique no cabeçalho: abre a janela do rótulo ou volta um nível. */
+  const handleSlotClick = useCallback(
+    (slot: TimelineSlot) => {
+      if (transition) return
+      if (slot.kind === 'month') {
+        if (currentWindow.level === 'months') {
+          openWindow({ level: 'month', key: slot.key })
+        } else {
+          closeWindow()
+        }
+        return
+      }
+      if (slot.kind === 'week' && slot.row === 0) {
+        closeWindow()
+        return
+      }
+      if (slot.kind === 'week' && slot.monthKey && slot.blockIndex !== undefined) {
+        const month = scale.months.find((item) => item.key === slot.monthKey)
+        if (!month) return
+        openWindow(weekWindowForBlock(month, slot.blockIndex))
+      }
+    },
+    [closeWindow, currentWindow.level, openWindow, scale.months, transition],
+  )
+
+  /** A semana anterior ou a seguinte. */
+  const shiftWeek = useCallback(
+    (direction: number) => {
+      if (currentWindow.level !== 'week' || !currentWindow.key) return
+      const next = dateFromDayIndex(dayIndex(currentWindow.key) + direction * 7)
+      openWindow({ level: 'week', key: next })
+    },
+    [currentWindow, openWindow],
+  )
+
+  // Avisa a página sobre o nível da visualização: ela liga as divisórias
+  // das semanas ao entrar no mês ou na semana.
+  useEffect(() => {
+    onLevelChange?.(currentWindow.level)
+  }, [currentWindow.level, onLevelChange])
+
+  // Esc volta um nível da visualização (quando não há arraste em curso).
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      if (dragRef.current) return
+      closeWindow()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [closeWindow])
 
   // Coluna "Após": as predecessoras de cada linha, com o papel do vínculo.
   // Só entram as predecessoras que são atividades reais (com número): os
@@ -441,9 +740,12 @@ export function TimelineBoard(props: TimelineBoardProps) {
   // Linhas exibidas: todas com "Mostrar todas" ligado, senão só a cadeia.
   const visibleLinks = useMemo(() => {
     if (!showDependencies) return []
+    // Durante a animação, os elos ficam fora: o traçado das linhas é caro e
+    // seria refeito a cada quadro.
+    if (transition) return []
     if (showAllDependencies) return dependencyView.links
     return dependencyView.links.filter((link) => link.role !== 'neutral')
-  }, [dependencyView.links, showAllDependencies, showDependencies])
+  }, [dependencyView.links, showAllDependencies, showDependencies, transition])
 
   // Traçado de todas as linhas de dependência em conjunto. O roteador global
   // enxerga todos os chips e os elos já traçados: as portas são distribuídas,
@@ -588,7 +890,9 @@ export function TimelineBoard(props: TimelineBoardProps) {
       const state = dragRef.current
       if (!state) return
       const position = pointerPosition(event)
-      const days = Math.round((position.x - state.originX) / pixelsPerDay(scale))
+      const days = Math.round(
+        (position.x - state.originX) / (pixelsPerDay(scale) * camera.k),
+      )
       const next: DragState = { ...state, pointerX: position.x, pointerY: position.y }
       dragRef.current = next
       setDrag(next)
@@ -612,7 +916,7 @@ export function TimelineBoard(props: TimelineBoardProps) {
         props.onResize(state.taskId, state.start, dateFromDayIndex(dayIndex(state.end) + days))
       }
     },
-    [pointerPosition, props, scale, syncScroll],
+    [camera.k, pointerPosition, props, scale, syncScroll],
   )
 
   const handlePointerUp = useCallback(
@@ -704,8 +1008,8 @@ export function TimelineBoard(props: TimelineBoardProps) {
     const today = todayISO()
     const month = scale.months.find((item) => item.startISO <= today && today <= item.endISO)
     if (!month) return null
-    return xOfDate(scale, today)
-  }, [scale])
+    return xInCamera(scale, camera, today)
+  }, [scale, camera])
 
   return (
     <div className="cg-board">
@@ -759,7 +1063,10 @@ export function TimelineBoard(props: TimelineBoardProps) {
                   </div>
                   {showAfterColumn ? <span className="cg-board-side-head-after">Após</span> : null}
                 </div>
-                {fittedRows.map((row) => {
+                {rowLayout.items.map((item) => {
+                  const row = item.row
+                  // A linha que não pertence à janela some de cena.
+                  if (item.opacity <= 0.01) return null
                   const isSelected = selected.has(row.id)
                   const role = dependencyView.roles.get(row.id) ?? 'neutral'
                   const accent = roleColor(role, 'var(--cg-text-muted)')
@@ -767,6 +1074,10 @@ export function TimelineBoard(props: TimelineBoardProps) {
                   // A linha de um agrupamento não mostra predecessoras: ela é
                   // apenas o agrupamento das atividades reais.
                   const after = row.hasChildren ? [] : (afterByRow.get(row.id) ?? [])
+                  // O cronograma aberto se distingue: o nome ganha a cor e a
+                  // fonte de seção, e a linha ganha o marcador na borda.
+                  const isGroup = Boolean(props.groupIds?.has(row.id))
+                  const groupOpen = isGroup && !collapsedIds.has(row.id)
                   return (
                     <div
                       key={row.id}
@@ -775,9 +1086,15 @@ export function TimelineBoard(props: TimelineBoardProps) {
                         (row.kind === 'task' ? 'cg-board-row-task' : 'cg-board-row-subtask') +
                         ' cg-board-row-depth-' +
                         row.depth +
-                        (isSelected ? ' cg-board-row-selected' : '')
+                        (isSelected ? ' cg-board-row-selected' : '') +
+                        (isGroup ? ' cg-board-row-group' : '') +
+                        (groupOpen ? ' cg-board-row-group-open' : '')
                       }
-                      style={{ height: row.height, opacity: dimmed ? 0.45 : 1 }}
+                      style={{
+                        height: item.height,
+                        opacity: (dimmed ? 0.45 : 1) * item.opacity,
+                        boxShadow: groupOpen ? 'inset 2px 0 0 ' + row.color : undefined,
+                      }}
                       onClick={() => {
                         // Um clique seleciona a linha; um segundo clique, fora
                         // do duplo clique, desmarca.
@@ -809,7 +1126,10 @@ export function TimelineBoard(props: TimelineBoardProps) {
                             )}
                           </button>
                         ) : null}
-                        <span className="cg-board-row-name">
+                        <span
+                          className="cg-board-row-name"
+                          style={groupOpen ? { color: row.color } : undefined}
+                        >
                           <Tooltip>
                             <TooltipTrigger
                               type="button"
@@ -871,29 +1191,68 @@ export function TimelineBoard(props: TimelineBoardProps) {
             }}
           >
             <div className="cg-board-scale" style={{ width: contentWidth, height: HEADER_HEIGHT }}>
-              {scale.months.map((month) => (
-                <div
-                  key={month.key}
-                  className="cg-board-month"
-                  style={{ left: month.x, width: month.width }}
-                >
-                  {month.label}
-                </div>
-              ))}
-              {scale.months.map((month) =>
-                [0, 1, 2, 3].map((index) => (
-                  <div
-                    key={month.key + '-W' + index}
-                    className="cg-board-week"
+              {headerSlots.map((slot) =>
+                slot.row === 0 ? (
+                  <button
+                    key={slot.key}
+                    type="button"
+                    className={
+                      'cg-board-month' +
+                      (currentWindow.level === 'month' || currentWindow.level === 'week'
+                        ? ' cg-board-month-context'
+                        : '')
+                    }
                     style={{
-                      left: month.x + (index / 4) * month.width,
-                      width: month.width / 4,
+                      left: slot.x,
+                      width: Math.max(0, slot.width),
+                      opacity: slot.opacity,
                     }}
+                    title={slot.detail}
+                    disabled={Boolean(transition)}
+                    onClick={() => handleSlotClick(slot)}
                   >
-                    W{index + 1}
-                  </div>
-                )),
+                    {slot.label}
+                  </button>
+                ) : (
+                  <button
+                    key={slot.key}
+                    type="button"
+                    className={'cg-board-week' + (slot.kind === 'day' ? ' cg-board-day' : '')}
+                    style={{
+                      left: slot.x,
+                      width: Math.max(0, slot.width),
+                      opacity: slot.opacity,
+                    }}
+                    title={slot.detail}
+                    disabled={Boolean(transition) || slot.kind === 'day'}
+                    onClick={() => handleSlotClick(slot)}
+                  >
+                    {slot.label}
+                  </button>
+                ),
               )}
+              {currentWindow.level === 'week' && !transition ? (
+                <>
+                  <button
+                    type="button"
+                    className="cg-board-nav cg-board-nav-prev"
+                    title="Semana anterior"
+                    aria-label="Semana anterior"
+                    onClick={() => shiftWeek(-1)}
+                  >
+                    <ChevronLeft aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className="cg-board-nav cg-board-nav-next"
+                    title="Semana seguinte"
+                    aria-label="Semana seguinte"
+                    onClick={() => shiftWeek(1)}
+                  >
+                    <ChevronRight aria-hidden="true" />
+                  </button>
+                </>
+              ) : null}
             </div>
 
             <svg
@@ -957,35 +1316,20 @@ export function TimelineBoard(props: TimelineBoardProps) {
               </defs>
 
               {/* Grade vertical: os separadores de mes e as divisorias das
-                  semanas. A linha do dia de hoje permanece sempre. */}
+                  semanas (ou dos dias). A linha do dia de hoje permanece
+                  sempre. */}
               <g>
-                {props.showColumnLines
-                  ? scale.months.map((month) => (
-                      <line
-                        key={month.key}
-                        x1={month.x}
-                        y1={0}
-                        x2={month.x}
-                        y2={totalHeight}
-                        className="cg-grid-line"
-                      />
-                    ))
-                  : null}
-                {props.showColumnLines && props.showWeekLines
-                  ? scale.months.map((month) =>
-                      [1, 2, 3].map((index) => (
-                        <line
-                          key={month.key + '-W' + index}
-                          x1={month.x + (index / 4) * month.width}
-                          y1={0}
-                          x2={month.x + (index / 4) * month.width}
-                          y2={totalHeight}
-                          className="cg-grid-line"
-                          opacity={0.35}
-                        />
-                      )),
-                    )
-                  : null}
+                {gridLines.map((line) => (
+                  <line
+                    key={line.key}
+                    x1={line.x}
+                    y1={0}
+                    x2={line.x}
+                    y2={totalHeight}
+                    className="cg-grid-line"
+                    opacity={line.opacity}
+                  />
+                ))}
                 {props.showTodayLine && todayX !== null ? (
                   <line x1={todayX} y1={0} x2={todayX} y2={totalHeight} className="cg-today-line" />
                 ) : null}
@@ -994,6 +1338,7 @@ export function TimelineBoard(props: TimelineBoardProps) {
               {/* Linha de cada linha: atravessa a faixa inteira (tarefa e subtarefa) */}
               {boxes.map((box) => {
                 const y = box.y + box.height / 2
+                if (box.opacity <= 0.01) return null
                 if (!selected.has(box.id)) {
                   // Sem as linhas horizontais, as linhas das tarefas e das
                   // subtarefas somem tambem.
@@ -1009,6 +1354,9 @@ export function TimelineBoard(props: TimelineBoardProps) {
                     />
                   )
                 }
+                // O cronograma aberto não tem chip: a linha branca da seleção
+                // ficaria solta no vazio, sem nada para ancorá-la.
+                if (isOpenGroup(box.row)) return null
                 // A linha branca é interrompida no chip: a barra é translúcida
                 // e a linha atravessando o meio dela pareceria cortá-la.
                 const hasBar = Boolean(box.row.start && box.row.end)
@@ -1047,11 +1395,47 @@ export function TimelineBoard(props: TimelineBoardProps) {
                 ))}
               </g>
 
+              {/* Divisórias dos cronogramas abertos: a faixa da linha com a
+                  cor do cronograma e o fio que separa um cronograma do
+                  outro. */}
+              <g>
+                {boxes.map((box) => {
+                  const row = box.row
+                  if (!isOpenGroup(row)) return null
+                  if (box.opacity <= 0.01) return null
+                  return (
+                    <g key={'grupo-' + row.id} className="cg-group-band" opacity={box.opacity}>
+                      <rect
+                        x={0}
+                        y={box.y}
+                        width={contentWidth}
+                        height={box.height}
+                        fill={withAlpha(row.color, 0.08)}
+                      />
+                      <line
+                        x1={0}
+                        y1={box.y}
+                        x2={contentWidth}
+                        y2={box.y}
+                        stroke={row.color}
+                        strokeWidth={1}
+                        opacity={0.6}
+                      />
+                    </g>
+                  )
+                })}
+              </g>
+
               {/* Barras */}
               <g>
                 {boxes.map((box) => {
                   const row = box.row
                   if (!row.start || !row.end) return null
+                  // A linha que não pertence à janela some de cena.
+                  if (box.opacity <= 0.01) return null
+                  // O chip do cronograma aberto não é desenhado: quem fala
+                  // são as atividades dele.
+                  if (isOpenGroup(row)) return null
                   const isTask = row.kind === 'task'
                   const barHeight = isTask ? TASK_BAR_HEIGHT : SUBTASK_BAR_HEIGHT
                   const centerY = box.y + box.height / 2
@@ -1078,7 +1462,11 @@ export function TimelineBoard(props: TimelineBoardProps) {
                   // Barra sendo segurada para o arraste.
                   const isGrabbing = drag?.mode === 'move' && drag.taskId === row.id
                   return (
-                    <g key={row.id} className="cg-bar-group" opacity={dimmed ? 0.45 : 1}>
+                    <g
+                      key={row.id}
+                      className="cg-bar-group"
+                      opacity={(dimmed ? 0.45 : 1) * box.opacity}
+                    >
                       {isTask && row.labels.length > 0 ? (
                         // Os setores acompanham a barra (e não o topo da linha):
                         // com as linhas de altura dinâmica, a distância entre as
@@ -1116,6 +1504,12 @@ export function TimelineBoard(props: TimelineBoardProps) {
                         height={barHeight}
                         className="cg-bar-hit"
                         onPointerDown={(event) => {
+                          // O clique no chip alinha a coluna de atividades com o
+                          // chip, para que o nome da atividade fique na mesma
+                          // altura. O alinhamento acontece aqui (e não só no
+                          // fim do arraste) porque o quadro somente leitura não
+                          // inicia arraste nenhum.
+                          alignColumnToChart()
                           const wasSelected = selected.has(row.id)
                           props.onSelect(row.id)
                           beginDrag('move', box, event, wasSelected)
@@ -1170,7 +1564,7 @@ export function TimelineBoard(props: TimelineBoardProps) {
                           {row.kind === 'subtask' ? (
                             <>
                               <rect
-                                x={box.x - handleWidth / 2}
+                                x={Math.max(0, box.x - handleWidth / 2)}
                                 y={barY}
                                 width={handleWidth}
                                 height={barHeight}

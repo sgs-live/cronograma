@@ -45,6 +45,7 @@ import {
   buildDependencyView,
   buildTimelineRows,
   buildVisibleRepresentatives,
+  type TimelineLevel,
 } from '@/domain/timeline'
 import { listDependencies } from '@/services/dependencies'
 import {
@@ -135,6 +136,16 @@ export function CompositionPage() {
   const [showRowLines, setShowRowLines] = useState(false)
   const [showColumnLines, setShowColumnLines] = useState(true)
   const [showWeekLines, setShowWeekLines] = useState(false)
+  /**
+   * As divisórias das semanas se ligam sozinhas ao entrar no mês ou na
+   * semana — elas ajudam a ler as duas — e se desligam ao voltar para a
+   * linha do tempo inteira, onde só as divisórias dos meses fazem sentido.
+   * O botão continua valendo: dentro do mês ou da semana, quem quiser
+   * desligá-las, desliga.
+   */
+  const handleLevelChange = useCallback((level: TimelineLevel) => {
+    setShowWeekLines(level === 'month' || level === 'week')
+  }, [])
   // A linha do dia atual é uma marca à parte: nasce escondida.
   const [showTodayLine, setShowTodayLine] = useState(false)
 
@@ -300,6 +311,12 @@ export function CompositionPage() {
   const boardRows = useMemo(
     () => buildTimelineRows(dataset.tasks, collapsedIds, undefined, { taskDepth: 1 }),
     [collapsedIds, dataset.tasks],
+  )
+  // Os cronogramas são as raízes do conjunto: cada cronograma é um
+  // agrupamento e as atividades dele ficam abaixo.
+  const groupIds = useMemo(
+    () => new Set(dataset.tasks.filter((task) => task.parent_id === null).map((task) => task.id)),
+    [dataset.tasks],
   )
 
   const effectiveRanges = useMemo(() => computeEffectiveRanges(dataset.tasks), [dataset.tasks])
@@ -681,6 +698,7 @@ export function CompositionPage() {
             <div className="relative min-h-0 w-full flex-1">
               <TimelineBoard
                 rows={boardRows}
+                groupIds={groupIds}
                 dependencyView={dependencyView}
                 activityNumbers={activityNumbers}
                 selectedIds={selectedTaskIds}
@@ -694,6 +712,7 @@ export function CompositionPage() {
                 showColumnLines={showColumnLines}
                 showWeekLines={showWeekLines}
                 showTodayLine={showTodayLine}
+                onLevelChange={handleLevelChange}
                 onSelect={(id) => setSelectedIds([id])}
                 onClearSelection={() => setSelectedIds([])}
                 onToggleCollapse={handleToggleCollapse}

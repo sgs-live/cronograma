@@ -40,12 +40,20 @@ import {
   buildDependencyView,
   buildTimelineRows,
   buildTimelineScale,
+  buildTimelineSlots,
   buildVisibleRepresentatives,
+  calendarWeekOf,
+  cameraBetween,
+  dayOfWeek,
   endOfTimelineWeek,
   fitTimelineRows,
   lightenColor,
   routeDependencyPaths,
+  rowsInWindow,
   startOfTimelineWeek,
+  timelineCamera,
+  weekWindowForBlock,
+  xInCamera,
   xOfDate,
   xOfEnd,
   type DependencyRouteBar,
@@ -89,11 +97,13 @@ check('datas: utilitários sem fuso', () => {
   assert.equal(addDaysISO('2026-03-01', -1), '2026-02-28')
   assert.equal(todayISO().length, 10)
   // A coluna de semana do quadro (W1..W4) divide o mes em quatro partes.
+  // As divisórias sao as mesmas que desenham as colunas: em janeiro, o
+  // terceiro bloco comeca no dia 17 (e nao no 16, como a conta antiga dava).
   assert.equal(startOfTimelineWeek('2026-02-01'), '2026-02-01')
   assert.equal(startOfTimelineWeek('2026-02-07'), '2026-02-01')
   assert.equal(startOfTimelineWeek('2026-02-08'), '2026-02-08')
   assert.equal(startOfTimelineWeek('2026-02-15'), '2026-02-15')
-  assert.equal(startOfTimelineWeek('2026-01-20'), '2026-01-16')
+  assert.equal(startOfTimelineWeek('2026-01-20'), '2026-01-17')
   assert.equal(endOfTimelineWeek('2026-02-05'), '2026-02-07')
   assert.equal(endOfTimelineWeek('2026-02-10'), '2026-02-14')
   assert.equal(endOfTimelineWeek('2026-01-31'), '2026-01-31')
@@ -1387,6 +1397,147 @@ check('roteador: topologia não planar usa pontes explícitas e nunca atravessa 
       }
     }
   }
+})
+
+check('linha do tempo: os blocos W1..W4 cobrem o mês inteiro, sem furo', () => {
+  // Um mês de 31 dias: 1-8, 9-16, 17-24, 25-31.
+  assert.equal(startOfTimelineWeek('2026-01-08'), '2026-01-01')
+  assert.equal(endOfTimelineWeek('2026-01-08'), '2026-01-08')
+  assert.equal(startOfTimelineWeek('2026-01-09'), '2026-01-09')
+  assert.equal(endOfTimelineWeek('2026-01-16'), '2026-01-16')
+  assert.equal(startOfTimelineWeek('2026-01-17'), '2026-01-17')
+  assert.equal(startOfTimelineWeek('2026-01-31'), '2026-01-25')
+  assert.equal(endOfTimelineWeek('2026-01-31'), '2026-01-31')
+  // Um mês de 30 dias: 1-8, 9-15, 16-23, 24-30.
+  assert.equal(startOfTimelineWeek('2026-04-01'), '2026-04-01')
+  assert.equal(endOfTimelineWeek('2026-04-08'), '2026-04-08')
+  assert.equal(startOfTimelineWeek('2026-04-09'), '2026-04-09')
+  assert.equal(endOfTimelineWeek('2026-04-15'), '2026-04-15')
+  assert.equal(startOfTimelineWeek('2026-04-16'), '2026-04-16')
+  assert.equal(endOfTimelineWeek('2026-04-23'), '2026-04-23')
+  assert.equal(startOfTimelineWeek('2026-04-24'), '2026-04-24')
+  assert.equal(endOfTimelineWeek('2026-04-30'), '2026-04-30')
+  // Fevereiro (28 dias): 1-7, 8-14, 15-21, 22-28.
+  assert.equal(startOfTimelineWeek('2026-02-07'), '2026-02-01')
+  assert.equal(endOfTimelineWeek('2026-02-07'), '2026-02-07')
+  assert.equal(startOfTimelineWeek('2026-02-08'), '2026-02-08')
+  assert.equal(endOfTimelineWeek('2026-02-28'), '2026-02-28')
+})
+
+check('linha do tempo: a semana de calendário vai de domingo a sábado', () => {
+  // 1º de abril de 2026 é uma quarta-feira.
+  assert.equal(dayOfWeek('2026-04-01'), 3)
+  const week = calendarWeekOf('2026-04-01')
+  assert.equal(week.startISO, '2026-03-29')
+  assert.equal(week.endISO, '2026-04-04')
+  // O sábado fecha a mesma semana; o domingo seguinte abre outra.
+  assert.equal(calendarWeekOf('2026-04-04').startISO, '2026-03-29')
+  assert.equal(calendarWeekOf('2026-04-05').startISO, '2026-04-05')
+  assert.equal(calendarWeekOf('2026-04-05').endISO, '2026-04-11')
+  // A semana do bloco W1 de abril é a que contém o primeiro dia do bloco.
+  const april = {
+    key: '2026-04',
+    label: 'Abril',
+    year: 2026,
+    month: 4,
+    startISO: '2026-04-01',
+    endISO: '2026-04-30',
+    days: 30,
+    x: 0,
+    width: 100,
+  }
+  const first = weekWindowForBlock(april, 0)
+  assert.equal(first.level, 'week')
+  assert.equal(first.key, '2026-03-29')
+  // O W2 começa no dia 9: a semana que o contém vai de 5 a 11 de abril.
+  assert.equal(weekWindowForBlock(april, 1).key, '2026-04-05')
+})
+
+check('linha do tempo: a câmera leva a janela ao canvas e recorta as barras', () => {
+  const rows = buildTimelineRows([
+    baseTask({ id: 'c1', name: 'Longa', start_date: '2026-03-20', end_date: '2026-05-20' }),
+  ])
+  const scale = buildTimelineScale(rows, 1000)
+  const usable = 1000 - TIMELINE_RIGHT_PADDING
+  // A linha do tempo inteira: a câmera é a identidade.
+  const whole = timelineCamera(scale, { level: 'months', key: null }, 1000)
+  assert.equal(whole.k, 1)
+  assert.equal(whole.xf, 0)
+  // O mês: começa no zero e ocupa a largura útil.
+  const april = scale.months.find((month) => month.key === '2026-04')
+  assert.ok(april)
+  const month = timelineCamera(scale, { level: 'month', key: '2026-04' }, 1000)
+  assert.equal(month.xf, april.x)
+  assert.equal(Math.round((april.x + april.width - month.xf) * month.k), Math.round(usable))
+  // Uma data antes da janela é cortada no zero; depois, na borda.
+  assert.equal(xInCamera(scale, month, '2026-03-01'), 0)
+  assert.ok(Math.abs(xInCamera(scale, month, '2026-05-01') - usable) < 0.001)
+  // A semana: os sete dias ocupam o canvas.
+  const week = timelineCamera(scale, { level: 'week', key: '2026-04-05' }, 1000)
+  assert.equal(Math.round(xInCamera(scale, week, '2026-04-05')), 0)
+  assert.ok(Math.abs(xInCamera(scale, week, '2026-04-12') - usable) < 0.001)
+  // No meio do caminho, a câmera está entre as duas.
+  const middle = cameraBetween(whole, month, 0.5)
+  assert.ok(middle.xf > whole.xf && middle.xf < month.xf)
+  assert.ok(middle.k > whole.k && middle.k < month.k)
+  // E o caminho completo chega ao destino.
+  const end = cameraBetween(whole, month, 1)
+  assert.equal(end.xf, month.xf)
+  assert.equal(end.k, month.k)
+})
+
+check('linha do tempo: a janela só mostra as atividades que a atravessam', () => {
+  const rows = buildTimelineRows([
+    baseTask({ id: 'w1', name: 'Antes', start_date: '2026-03-20', end_date: '2026-04-10' }),
+    baseTask({ id: 'w2', name: 'Dentro', start_date: '2026-04-05', end_date: '2026-04-20' }),
+    baseTask({ id: 'w3', name: 'Depois', start_date: '2026-05-10', end_date: '2026-05-20' }),
+  ])
+  const scale = buildTimelineScale(rows, 1000)
+  // Na linha do tempo inteira, todas.
+  assert.deepEqual(rowsInWindow(scale, rows, { level: 'months', key: null }), ['w1', 'w2', 'w3'])
+  // Em abril: as duas que o atravessam.
+  assert.deepEqual(rowsInWindow(scale, rows, { level: 'month', key: '2026-04' }), ['w1', 'w2'])
+  // Na semana de 5 a 11 de abril: as duas.
+  assert.deepEqual(rowsInWindow(scale, rows, { level: 'week', key: '2026-04-05' }), ['w1', 'w2'])
+  // Na semana de 12 a 18 de abril: só a segunda.
+  assert.deepEqual(rowsInWindow(scale, rows, { level: 'week', key: '2026-04-12' }), ['w2'])
+})
+
+check('linha do tempo: o cabeçalho mostra meses, semanas e dias', () => {
+  const rows = buildTimelineRows([
+    baseTask({ id: 'h1', name: 'Longa', start_date: '2026-03-20', end_date: '2026-05-20' }),
+  ])
+  const scale = buildTimelineScale(rows, 1000)
+  const whole = timelineCamera(scale, { level: 'months', key: null }, 1000)
+  // A linha do tempo: cada mês traz o próprio rótulo e os quatro blocos.
+  const slots = buildTimelineSlots(scale, whole, { level: 'months', key: null })
+  assert.equal(slots.filter((slot) => slot.kind === 'month').length, scale.months.length)
+  assert.equal(slots.filter((slot) => slot.kind === 'week').length, scale.months.length * 4)
+  // O mês em foco: o contexto e os quatro blocos.
+  const monthSlots = buildTimelineSlots(scale, whole, { level: 'month', key: '2026-04' })
+  assert.equal(monthSlots.length, 5)
+  assert.equal(monthSlots[0].kind, 'month')
+  assert.equal(monthSlots[0].row, 0)
+  assert.deepEqual(monthSlots.slice(1).map((slot) => slot.label), ['W1', 'W2', 'W3', 'W4'])
+  // A semana: o contexto e os sete dias, de domingo a sábado.
+  const weekSlots = buildTimelineSlots(scale, whole, { level: 'week', key: '2026-04-05' })
+  assert.equal(weekSlots.length, 8)
+  assert.equal(weekSlots[0].row, 0)
+  const days = weekSlots.slice(1)
+  assert.deepEqual(
+    days.map((slot) => slot.startISO),
+    [
+      '2026-04-05',
+      '2026-04-06',
+      '2026-04-07',
+      '2026-04-08',
+      '2026-04-09',
+      '2026-04-10',
+      '2026-04-11',
+    ],
+  )
+  assert.equal(days[0].label, 'dom 5')
+  assert.equal(days[6].label, 'sáb 11')
 })
 
 console.log('Todos os ' + passed + ' grupos de testes de domínio passaram.')

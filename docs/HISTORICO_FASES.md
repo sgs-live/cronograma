@@ -20,6 +20,9 @@ Registro cronológico das decisões, entregas, commits, migrações e verificaç
 | 14 | Seletor de cor só nas tarefas e descrição em largura total | pendente | pendente | — | — |
 | 15 | Cabeçalho em duas linhas e coluna de atividades redesenhada | pendente | pendente | — | — |
 | 16 | Modal de detalhes por cima da tela cheia | pendente | pendente | — | — |
+| 17 | Navegação por níveis no quadro: foco de mês e de semana | pendente | pendente | — | — |
+| 18 | Cronograma aberto na composição: sem chip e com linha de seção | pendente | pendente | — | — |
+| 19 | "Mostrar todas" as dependências abre as subtarefas | pendente | pendente | — | — |
 
 ## Diagnóstico inicial (antes da Fase 1, somente leitura)
 
@@ -558,3 +561,42 @@ Registro cronológico das decisões, entregas, commits, migrações e verificaç
 **Correção:** o pedido de tela cheia nativa passa a ser feito no **documento inteiro** (`document.documentElement`). Assim o corpo da página — e os modais montados nele — continuam dentro do elemento em tela cheia, e o modal aparece por cima do quadro. O overlay fixo (`fixed inset-0 z-50`) continua escondendo o cabeçalho do aplicativo, e os modais (`z-index: 60`) ficam acima dele; quando o navegador recusa a tela cheia nativa, o overlay sozinho mantém o efeito visual.
 
 **Verificação:** `npm run check` passa. No navegador, com a tela cheia ligada (o ambiente de teste recusa a tela cheia nativa — `TypeError: not granted` — e fica no overlay), o duplo clique no chip abre o modal de detalhes **por cima** do quadro: o elemento no centro do modal é o próprio modal (`.tdm-body`), e não o overlay.
+
+## Fase 17 — Navegação por níveis no quadro: foco de mês e de semana
+
+**Pedido do usuário:** o mês do cabeçalho passa a ser clicável; ao clicar, aquele mês ocupa o canvas inteiro, com uma animação de velocidade moderada, e só as atividades que se enquadram nas semanas daquele mês ficam visíveis (as que começam antes do mês ou terminam depois continuam clicáveis, selecionáveis e arrastáveis). Depois, o mesmo para a semana: clicar numa semana (W1..W4) abre os sete dias que a compõem, de domingo a sábado, tanto na visualização de meses quanto na de mês.
+
+**Decisões do usuário:** as semanas continuam sendo os quatro blocos (W1..W4) que o mês já traz, e não passam a ser semanas de calendário no cabeçalho; a semana aberta é a de calendário (domingo a sábado) que contém o primeiro dia do bloco. Não há zoom de um único dia — a semana é o nível mais fundo.
+
+**Entregas:**
+- **Domínio** (`src/domain/timeline.ts`): `TimelineWindow` (níveis `months`, `month`, `week`), `TimelineCamera` e `timelineCamera` (o pedaço da base projetado no canvas, com o fator de escala e o recorte), `cameraBetween` (a interpolação que anima qualquer troca de nível), `buildTimelineSlots` (os rótulos do cabeçalho: meses, semanas e dias), `rowsInWindow` (as atividades que atravessam a janela), `xInCamera` (a data no conteúdo, já cortada nas bordas) e `calendarWeekOf` (a semana de domingo a sábado).
+- **Correção do off-by-one dos blocos W1..W4:** as divisórias dos quatro blocos saem agora das mesmas contas que desenham as colunas (`monthBlockEdges`), em vez de uma conta separada. Antes, o dia 8 de um mês de 31 dias caía num bloco que não o continha, e a composição (que encaixa as barras nas fronteiras das semanas) desenhava a atividade **7 dias antes** do início real. O mesmo bug atingia o dia 23 dos meses de 30 dias.
+- **Quadro** (`TimelineBoard.tsx`): a pilha de janelas (o caminho de volta), a animação da câmera (450 ms, `easeInOutCubic`, instantânea com `prefers-reduced-motion`), o cabeçalho genérico por nível (o mês e as semanas como botões; os sete dias da semana como rótulos), o filtro das atividades com a re-fluxão vertical, o recorte das barras nas bordas da janela e a navegação entre semanas (◀ ▶).
+- **Estilo** (`src/index.css`): os rótulos do cabeçalho viraram botões (com estado de foco e de passar o mouse), o contexto do nível e a navegação entre semanas.
+
+**Ajuste pedido depois:** ao entrar na visão de um mês (ou de uma semana), as divisórias das semanas se ligam sozinhas, com o botão da grade já pressionado; na linha do tempo inteira, as divisórias continuam sendo só as dos meses. O quadro avisa a página da mudança de nível (`onLevelChange`) e a página liga o botão — quem clicar nele para retirar as divisórias, elas saem e ficam fora até a próxima entrada no mês ou na semana. Um segundo ajuste: ao voltar para a linha do tempo (Esc), as divisórias das semanas se desligam de novo, junto com o botão.
+
+**Verificação:** `npm run check` passa (lint + build + 59 grupos de teste de domínio, com casos novos para os blocos nos meses de 28/29/30/31 dias, a semana de calendário, a câmera em cada nível, o filtro da janela e os rótulos do cabeçalho). No navegador (quadro com dados de teste): clicar em abril leva o mês ao canvas e deixa só as atividades de abril, com as barras cortadas nas bordas; clicar em W1 abre a semana de 29/03 a 04/04 com os sete dias de domingo a sábado e só as atividades que a atravessam; as setas percorrem as semanas; o Esc volta um nível por vez, do nível mais fundo ao mais raso.
+
+## Fase 18 — Cronograma aberto na composição: sem chip e com linha de seção
+
+**Pedido do usuário:** na composição, quando um cronograma está aberto (as atividades dele estão na tela), a linha do nome dele deve ser diferente de quando está fechada: o chip do cronograma não deve ser desenhado (só os chips de tarefa e subtarefa), a linha onde ele ficaria deve ter uma coloração diferente indicando a divisão, e o nome do cronograma, na coluna de atividades, deve ter fonte e coloração diferentes, para indicar cronogramas diferentes.
+
+**Entregas:**
+- **Quadro** (`TimelineBoard.tsx`): a nova propriedade `groupIds` diz quais linhas são agrupamentos (na composição, os cronogramas). Um agrupamento **aberto** (isto é, não recolhido) não desenha o seu chip, e a linha dele vira uma divisória: uma faixa com a cor do cronograma e o fio no topo, no lugar do chip. Na coluna de atividades, o nome do agrupamento aberto ganha a cor do cronograma, a fonte de seção (maiúscula, semibold, espaçada) e o marcador na borda esquerda.
+- **Composição** (`CompositionPage.tsx`): as raízes do conjunto são os cronogramas e são passadas ao quadro como `groupIds`.
+- **Estilo** (`src/index.css`): a fonte de seção do nome do cronograma aberto.
+
+**Verificação:** `npm run check` passa. No navegador (composição com dois cronogramas, um aberto e outro fechado): o cronograma aberto não tem chip e mostra a faixa e o fio na cor dele, com o nome na mesma cor; o fechado continua com o chip de resumo e o nome comum. Abrindo o segundo, os dois ficam com a marca da sua cor, e só os chips das atividades permanecem no canvas.
+
+**Duas correções depois de entregue:** (1) ao clicar na linha do cronograma aberto, sobrava um pedaço da linha branca da seleção — sem chip para ancorá-la, ela ficava solta no vazio: a linha branca não é mais desenhada na linha do cronograma aberto. (2) clicar num chip não alinhava a coluna de atividades quando ela estava desencontrada: o alinhamento vivia no fim do arraste, e o quadro somente leitura não inicia arraste. Agora o alinhamento acontece no próprio clique, e vale para a composição e para o cronograma específico.
+
+## Fase 19 — "Mostrar todas" as dependências abre as subtarefas
+
+**Problema levantado pelo usuário:** com as dependências ligadas e o botão **Mostrar todas** acionado, mas com as subtarefas fechadas, as linhas de dependência saíam embaralhadas (um novelo em cima da linha do agrupamento).
+
+**Causa:** os vínculos vivem entre as atividades. Com o grupo recolhido, cada subtarefa é representada pela barra resumo do grupo — então dez dependências entre subtarefas viravam dez linhas entre as mesmas duas linhas do quadro. Sem espaço para separar, o roteador as empilhava (as pequenas voltas em cima da barra).
+
+**Correção:** acionar **Mostrar todas** agora abre também todas as subtarefas: quem quer ver todas as linhas de dependência precisa das atividades à vista, e é o que o botão promete. O botão continua valendo — desligá-lo não mexe no estado de abertura.
+
+**Verificação:** `npm run check` passa. No navegador, com um cronograma de dois grupos e dez vínculos entre as subtarefas: fechado, as dez linhas se amontoam nas duas linhas de agrupamento (o novelo); acionando "Mostrar todas", as subtarefas abrem e as dez linhas se espalham entre as linhas certas, uma por vínculo.

@@ -47,6 +47,7 @@ import {
   buildDependencyView,
   buildTimelineRows,
   buildVisibleRepresentatives,
+  type TimelineLevel,
 } from '@/domain/timeline'
 import {
   applyMovePeriod,
@@ -150,6 +151,16 @@ export function SchedulePage() {
   const [showRowLines, setShowRowLines] = useState(false)
   const [showColumnLines, setShowColumnLines] = useState(true)
   const [showWeekLines, setShowWeekLines] = useState(false)
+  /**
+   * As divisórias das semanas se ligam sozinhas ao entrar no mês ou na
+   * semana — elas ajudam a ler as duas — e se desligam ao voltar para a
+   * linha do tempo inteira, onde só as divisórias dos meses fazem sentido.
+   * O botão continua valendo: dentro do mês ou da semana, quem quiser
+   * desligá-las, desliga.
+   */
+  const handleLevelChange = useCallback((level: TimelineLevel) => {
+    setShowWeekLines(level === 'month' || level === 'week')
+  }, [])
   // A linha do dia atual e uma marca a parte: nao faz parte da grade e
   // por padrao fica escondida.
   const [showTodayLine, setShowTodayLine] = useState(false)
@@ -941,7 +952,15 @@ export function SchedulePage() {
                     ? 'Mostrar apenas a cadeia da atividade selecionada'
                     : 'Mostrar todas as linhas de dependência'
                 }
-                onClick={() => setShowAllDependencies((prev) => !prev)}
+                onClick={() => {
+                  const next = !showAllDependencies
+                  setShowAllDependencies(next)
+                  // Mostrar todas as linhas de dependência só faz sentido
+                  // com as atividades à vista: fechadas, todos os vínculos se
+                  // amontoam na linha do agrupamento e as linhas de
+                  // dependência saem embaralhadas. Abrir tudo junto.
+                  if (next) handleSetAllCollapsed(false)
+                }}
               >
                 <Layers aria-hidden="true" />
                 <span className="hidden sm:inline">Mostrar todas</span>
@@ -997,6 +1016,7 @@ export function SchedulePage() {
             showColumnLines={showColumnLines}
             showWeekLines={showWeekLines}
             showTodayLine={showTodayLine}
+            onLevelChange={handleLevelChange}
             onSelect={(id) => handleSelectionChange([id])}
             onClearSelection={() => handleSelectionChange([])}
             onToggleCollapse={handleToggleCollapse}

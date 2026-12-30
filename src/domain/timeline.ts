@@ -412,19 +412,420 @@ export function weekDividers(month: TimelineMonth): number[] {
   return [1, 2, 3].map((index) => month.x + (index / 4) * month.width)
 }
 
+/* ------------------------------------------------------------------ *
+ * Janelas de visualização: a linha do tempo, um mês, uma semana
+ * ------------------------------------------------------------------ */
+
+/**
+ * Nível da visualização.
+ *
+ * - `months`: a linha do tempo inteira, como sempre;
+ * - `month`: um mês ocupando o canvas inteiro;
+ * - `week`: uma semana de calendário (domingo a sábado) ocupando o canvas.
+ */
+export type TimelineLevel = 'months' | 'month' | 'week'
+
+/** A janela exibida: o nível e a chave do mês ou da semana. */
+export interface TimelineWindow {
+  level: TimelineLevel
+  /** O mês ('AAAA-MM') ou o domingo da semana ('AAAA-MM-DD'). */
+  key: string | null
+}
+
+/**
+ * A câmera: como a linha do tempo-base é projetada no canvas.
+ *
+ * A base é a escala dos meses (a mesma de sempre). A câmera guarda o pedaço
+ * da base que vai para o x = 0 do conteúdo, o fator de escala e o recorte —
+ * as barras são cortadas nas bordas da janela.
+ */
+export interface TimelineCamera {
+  /** Posição da base que vai para o x = 0 do conteúdo. */
+  xf: number
+  /** Fator de escala (base → conteúdo). */
+  k: number
+  /** Recorte da base: as barras são cortadas aqui. */
+  clipStart: number
+  clipEnd: number
+}
+
+/** Um rótulo do cabeçalho: um mês, uma semana ou um dia. */
+export interface TimelineSlot {
+  kind: 'month' | 'week' | 'day'
+  /** Linha do cabeçalho: 0 = o contexto, 1 = as grades. */
+  row: 0 | 1
+  key: string
+  label: string
+  /** Texto da dica (a data completa). */
+  detail: string
+  startISO: string
+  endISO: string
+  /** O mês da semana (quando o rótulo é um bloco W1..W4). */
+  monthKey?: string
+  /** O índice do bloco W1..W4 dentro do mês. */
+  blockIndex?: number
+  /** É o primeiro rótulo do grupo (o primeiro dia do mês ou da semana). */
+  firstInGroup: boolean
+  /** Posição e largura na base. */
+  baseX: number
+  baseWidth: number
+  /** Posição e largura no conteúdo (após a câmera). */
+  x: number
+  width: number
+}
+
+/** Os dias da semana, de domingo a sábado. */
+const WEEKDAY_LABELS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb']
+
+/** Os dias da semana por extenso (a dica do rótulo). */
+const WEEKDAY_NAMES = [
+  'domingo',
+  'segunda-feira',
+  'terça-feira',
+  'quarta-feira',
+  'quinta-feira',
+  'sexta-feira',
+  'sábado',
+]
+
+/** Data ISO a partir do ano, do mês e do dia. */
+function isoDay(year: number, month: number, day: number): string {
+  return year + '-' + String(month).padStart(2, '0') + '-' + String(day).padStart(2, '0')
+}
+
+/** Data curta (dd/mm) para as dicas. */
+function shortDateBR(iso: string): string {
+  return iso.slice(8, 10) + '/' + iso.slice(5, 7)
+}
+
+/** O dia da semana (0 = domingo). */
+export function dayOfWeek(iso: string): number {
+  return new Date(dayIndex(iso) * 86400000).getUTCDay()
+}
+
+/**
+ * A semana de calendário (domingo a sábado) que contém a data.
+ *
+ * É a semana do calendário, não o bloco W1..W4 do mês: o bloco do mês é
+ * uma fatia do mês, e a semana do calendário começa no domingo.
+ */
+export function calendarWeekOf(iso: string): { startISO: string; endISO: string } {
+  const index = dayIndex(iso)
+  const sunday = index - dayOfWeek(iso)
+  return { startISO: dateFromDayIndex(sunday), endISO: dateFromDayIndex(sunday + 6) }
+}
+
+/** A semana de calendário que começa no domingo indicado. */
+export function calendarWeekFromSunday(sundayISO: string): { startISO: string; endISO: string } {
+  const index = dayIndex(sundayISO)
+  return { startISO: dateFromDayIndex(index), endISO: dateFromDayIndex(index + 6) }
+}
+
+/**
+ * A janela da semana de calendário que contém o bloco W1..W4 do mês.
+ *
+ * O bloco do mês não começa num domingo: a semana aberta é a que contém o
+ * primeiro dia do bloco.
+ */
+export function weekWindowForBlock(month: TimelineMonth, index: number): TimelineWindow {
+  const { startDay } = monthBlockRange(month.year, month.month, index)
+  const week = calendarWeekOf(isoDay(month.year, month.month, startDay))
+  return { level: 'week', key: week.startISO }
+}
+
+/**
+ * Posição na base (px) de uma data, mesmo fora dos meses da escala.
+ *
+ * A extrapolação continua a.mapping de dias para pixels além do primeiro e
+ * do último mês: é o que permite abrir a semana que começa no mês anterior.
+ */
+export function xOfDateExtended(scale: TimelineScale, iso: string): number {
+  const index = dayIndex(iso)
+  const first = scale.months[0]
+  const last = scale.months[scale.months.length - 1]
+  if (!first) return 0
+  const firstIndex = dayIndex(first.startISO)
+  if (index < firstIndex) {
+    return first.x - ((firstIndex - index) / first.days) * first.width
+  }
+  if (last) {
+    const lastIndex = dayIndex(last.endISO)
+    if (index > lastIndex) {
+      return last.x + last.width + ((index - lastIndex) / last.days) * last.width
+    }
+  }
+  return xOfDate(scale, iso)
+}
+
+/** A janela (mês ou semana) como intervalo de datas. */
+export function windowRange(
+  scale: TimelineScale,
+  window: TimelineWindow,
+): { startISO: string; endISO: string } | null {
+  const key = window.key
+  if (!key) return null
+  if (window.level === 'month') {
+    const month = scale.months.find((item) => item.key === key)
+    if (!month) return null
+    return { startISO: month.startISO, endISO: month.endISO }
+  }
+  if (window.level === 'week') {
+    return calendarWeekFromSunday(key)
+  }
+  return null
+}
+
+/**
+ * A câmera da janela: como a base é projetada no canvas.
+ *
+ * Na janela de meses, a câmera é a identidade (a linha do tempo rola como
+ * sempre). Na janela de um mês ou de uma semana, a janela ocupa a largura
+ * útil do canvas e as barras são cortadas nas bordas dela.
+ */
+export function timelineCamera(
+  scale: TimelineScale,
+  window: TimelineWindow,
+  availableWidth: number,
+): TimelineCamera {
+  const usable = Math.max(1, availableWidth - TIMELINE_RIGHT_PADDING)
+  const whole: TimelineCamera = { xf: 0, k: 1, clipStart: 0, clipEnd: scale.width }
+  if (window.level === 'months' || !window.key) return whole
+  if (window.level === 'month') {
+    const month = scale.months.find((item) => item.key === window.key)
+    if (!month || month.width <= 0) return whole
+    return {
+      xf: month.x,
+      k: usable / month.width,
+      clipStart: month.x,
+      clipEnd: month.x + month.width,
+    }
+  }
+  const range = windowRange(scale, window)
+  if (!range) return whole
+  const start = xOfDateExtended(scale, range.startISO)
+  const end = xOfDateExtended(scale, dateFromDayIndex(dayIndex(range.endISO) + 1))
+  const width = Math.max(1, end - start)
+  return { xf: start, k: usable / width, clipStart: start, clipEnd: end }
+}
+
+/** A câmera no meio do caminho entre duas janelas. */
+export function cameraBetween(
+  from: TimelineCamera,
+  to: TimelineCamera,
+  progress: number,
+): TimelineCamera {
+  const p = Math.min(1, Math.max(0, progress))
+  const mix = (a: number, b: number): number => a + (b - a) * p
+  return {
+    xf: mix(from.xf, to.xf),
+    k: mix(from.k, to.k),
+    clipStart: mix(from.clipStart, to.clipStart),
+    clipEnd: mix(from.clipEnd, to.clipEnd),
+  }
+}
+
+/** A posição de uma data no conteúdo, já cortada nas bordas da janela. */
+export function xInCamera(scale: TimelineScale, camera: TimelineCamera, iso: string): number {
+  const base = xOfDateExtended(scale, iso)
+  const clipped = Math.min(Math.max(base, camera.clipStart), camera.clipEnd)
+  return (clipped - camera.xf) * camera.k
+}
+
+/**
+ * As atividades que se enquadram na janela.
+ *
+ * A atividade entra quando o seu período efetivo (o próprio unido ao dos
+ * descendentes) atravessa a janela. As que começam antes ou terminam depois
+ * continuam visíveis: o desenho é que é cortado na borda.
+ */
+export function rowsInWindow(
+  scale: TimelineScale,
+  rows: TimelineRow[],
+  window: TimelineWindow,
+): string[] {
+  if (window.level === 'months' || !window.key) return rows.map((row) => row.id)
+  const range = windowRange(scale, window)
+  if (!range) return rows.map((row) => row.id)
+  const start = dayIndex(range.startISO)
+  const end = dayIndex(range.endISO)
+  return rows
+    .filter(
+      (row) =>
+        row.start && row.end && dayIndex(row.start) <= end && dayIndex(row.end) >= start,
+    )
+    .map((row) => row.id)
+}
+
+/** O rótulo de um mês no cabeçalho. */
+function monthSlot(
+  month: TimelineMonth,
+  camera: TimelineCamera,
+  label: string,
+  detail: string,
+): TimelineSlot {
+  return {
+    kind: 'month',
+    row: 0,
+    key: month.key,
+    label,
+    detail,
+    firstInGroup: false,
+    startISO: month.startISO,
+    endISO: month.endISO,
+    baseX: month.x,
+    baseWidth: month.width,
+    x: (month.x - camera.xf) * camera.k,
+    width: month.width * camera.k,
+  }
+}
+
+/** O rótulo de um bloco de semana (W1..W4) dentro de um mês. */
+function weekSlot(month: TimelineMonth, index: number, camera: TimelineCamera): TimelineSlot {
+  const { startDay, endDay } = monthBlockRange(month.year, month.month, index)
+  const startISO = isoDay(month.year, month.month, startDay)
+  const endISO = isoDay(month.year, month.month, endDay)
+  const baseX = month.x + (index / 4) * month.width
+  const baseWidth = month.width / 4
+  return {
+    kind: 'week',
+    row: 1,
+    key: month.key + '-W' + (index + 1),
+    label: 'W' + (index + 1),
+    detail: startDay === endDay ? String(startDay) : startDay + '–' + endDay,
+    startISO,
+    endISO,
+    monthKey: month.key,
+    blockIndex: index,
+    firstInGroup: index === 0,
+    baseX,
+    baseWidth,
+    x: (baseX - camera.xf) * camera.k,
+    width: baseWidth * camera.k,
+  }
+}
+
+/** O rótulo de um dia da semana de calendário. */
+function daySlot(scale: TimelineScale, iso: string, camera: TimelineCamera): TimelineSlot {
+  const day = Number(iso.slice(8, 10))
+  const weekday = dayOfWeek(iso)
+  const index = dayIndex(iso)
+  const baseX = xOfDateExtended(scale, iso)
+  const baseWidth = xOfDateExtended(scale, dateFromDayIndex(index + 1)) - baseX
+  return {
+    kind: 'day',
+    row: 1,
+    key: iso,
+    label: WEEKDAY_LABELS[weekday] + ' ' + day,
+    detail: WEEKDAY_NAMES[weekday] + ', ' + shortDateBR(iso),
+    startISO: iso,
+    endISO: iso,
+    firstInGroup: false,
+    baseX,
+    baseWidth,
+    x: (baseX - camera.xf) * camera.k,
+    width: baseWidth * camera.k,
+  }
+}
+
+/**
+ * Os rótulos do cabeçalho na janela atual.
+ *
+ * A linha de cima é o contexto (o mês, ou a semana) e a de baixo são as
+ * grades: as quatro semanas do mês ou os sete dias da semana.
+ */
+export function buildTimelineSlots(
+  scale: TimelineScale,
+  camera: TimelineCamera,
+  window: TimelineWindow,
+): TimelineSlot[] {
+  const slots: TimelineSlot[] = []
+  if (window.level === 'months' || !window.key) {
+    for (const month of scale.months) {
+      slots.push(monthSlot(month, camera, month.label, String(month.year)))
+      for (let index = 0; index < 4; index += 1) slots.push(weekSlot(month, index, camera))
+    }
+    return slots
+  }
+  if (window.level === 'month') {
+    const month = scale.months.find((item) => item.key === window.key)
+    if (!month) return slots
+    slots.push(
+      monthSlot(month, camera, month.label + ' ' + month.year, month.label + ' de ' + month.year),
+    )
+    for (let index = 0; index < 4; index += 1) slots.push(weekSlot(month, index, camera))
+    return slots
+  }
+  const range = windowRange(scale, window)
+  if (!range) return slots
+  const startX = xOfDateExtended(scale, range.startISO)
+  const endX = xOfDateExtended(scale, dateFromDayIndex(dayIndex(range.endISO) + 1))
+  slots.push({
+    kind: 'week',
+    row: 0,
+    key: 'semana-' + range.startISO,
+    label: shortDateBR(range.startISO) + ' – ' + shortDateBR(range.endISO),
+    firstInGroup: false,
+    detail:
+      'Semana de ' + shortDateBR(range.startISO) + ' a ' + shortDateBR(range.endISO),
+    startISO: range.startISO,
+    endISO: range.endISO,
+    baseX: startX,
+    baseWidth: endX - startX,
+    x: (startX - camera.xf) * camera.k,
+    width: (endX - startX) * camera.k,
+  })
+  for (let offset = 0; offset < 7; offset += 1) {
+    const slot = daySlot(scale, dateFromDayIndex(dayIndex(range.startISO) + offset), camera)
+    slot.firstInGroup = offset === 0
+    slots.push(slot)
+  }
+  return slots
+}
+
+/**
+ * As divisórias do mês: os quatro blocos W1..W4.
+ *
+ * As colunas do mês são quatro fatias de largura igual, e cada fatia começa
+ * no primeiro dia cuja posição passa da divisória (um quarto, metade, três
+ * quartos do mês). A lista de divisórias é a fonte da verdade: as colunas
+ * desenhadas e as funções de início e fim saem dela, e não de uma conta
+ * separada — era essa conta separada que fazia o dia 8 de um mês de 31 dias
+ * cair num bloco que não o continha.
+ */
+export function monthBlockEdges(days: number): number[] {
+  return [0, Math.ceil(days / 4), Math.ceil(days / 2), Math.ceil((days * 3) / 4), days]
+}
+
+/** O bloco (0..3) em que o dia cai. */
+export function monthBlockIndex(year: number, month: number, day: number): number {
+  const edges = monthBlockEdges(daysInMonth(year, month))
+  for (let index = 0; index < 4; index += 1) {
+    if (day > edges[index] && day <= edges[index + 1]) return index
+  }
+  return 3
+}
+
+/** Primeiro e último dia do bloco (W1..W4). */
+export function monthBlockRange(
+  year: number,
+  month: number,
+  index: number,
+): { startDay: number; endDay: number } {
+  const edges = monthBlockEdges(daysInMonth(year, month))
+  const block = Math.min(3, Math.max(0, index))
+  return { startDay: edges[block] + 1, endDay: edges[block + 1] }
+}
+
 /**
  * Começo da coluna de semana (W1..W4) que contém a data.
  *
- * O quadro divide cada mês em quatro colunas de largura igual: a semana da
- * data é a que começa no dia 1, 8, 15 ou 22 do mês (ajustado ao tamanho do
- * mês). Encaixar a data no começo da coluna deixa a barra alinhada com a
+ * Encaixar a data no começo da coluna deixa a barra alinhada com a
  * divisória da grade.
  */
 export function startOfTimelineWeek(iso: string): string {
   const [year, month, day] = iso.split('-').map(Number)
-  const days = daysInMonth(year, month)
-  const week = Math.min(3, Math.floor(((day - 1) / days) * 4))
-  const startDay = Math.floor((week * days) / 4) + 1
+  const block = monthBlockIndex(year, month, day)
+  const { startDay } = monthBlockRange(year, month, block)
   return year + '-' + String(month).padStart(2, '0') + '-' + String(startDay).padStart(2, '0')
 }
 
@@ -435,13 +836,9 @@ export function startOfTimelineWeek(iso: string): string {
  */
 export function endOfTimelineWeek(iso: string): string {
   const [year, month, day] = iso.split('-').map(Number)
-  const days = daysInMonth(year, month)
-  const week = Math.min(3, Math.floor(((day - 1) / days) * 4))
-  if (week < 3) {
-    const nextStart = Math.floor(((week + 1) * days) / 4) + 1
-    return year + '-' + String(month).padStart(2, '0') + '-' + String(nextStart - 1).padStart(2, '0')
-  }
-  return year + '-' + String(month).padStart(2, '0') + '-' + String(days).padStart(2, '0')
+  const block = monthBlockIndex(year, month, day)
+  const { endDay } = monthBlockRange(year, month, block)
+  return year + '-' + String(month).padStart(2, '0') + '-' + String(endDay).padStart(2, '0')
 }
 
 /**

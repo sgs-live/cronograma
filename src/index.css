@@ -405,6 +405,17 @@
   color: var(--cg-text-muted);
 }
 
+/* O cronograma aberto (na composição): o nome ganha a fonte de seção e a
+   cor do próprio cronograma, para dizer onde termina um cronograma e
+   começa o outro. A cor vem da linha (inline), porque cada cronograma tem
+   a sua. */
+.cg-board-row-group-open .cg-board-row-name {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
 /* O recuo segue a profundidade da linha: no cronograma a tarefa fica no
    nível 0 e a subtarefa no 1; na composição o cronograma é o nível 0, a
    atividade o 1 e a subtarefa o 2. */
@@ -561,6 +572,8 @@
   border-bottom: 1px solid var(--cg-grid);
 }
 
+/* O mês do cabeçalho: abre a janela do mês (e volta um nível quando
+   * o mês já está em foco). */
 .cg-board-month {
   position: absolute;
   top: 0;
@@ -568,12 +581,32 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 0;
+  background: transparent;
+  border: 0;
   border-right: 1px solid var(--cg-grid);
   color: var(--cg-head);
+  font-family: inherit;
   font-size: 13px;
   font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms ease;
 }
 
+.cg-board-month:hover:not(:disabled) {
+  background: rgba(30, 74, 125, 0.6);
+}
+
+.cg-board-month:focus-visible {
+  outline: 2px solid var(--cg-today);
+  outline-offset: -2px;
+}
+
+.cg-board-month:disabled {
+  cursor: default;
+}
+
+/* A semana (W1..W4) do cabeçalho: abre a janela da semana. */
 .cg-board-week {
   position: absolute;
   top: 30px;
@@ -581,9 +614,76 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 0;
+  background: transparent;
+  border: 0;
   border-right: 1px solid rgba(29, 93, 142, 0.45);
   color: var(--cg-text-muted);
+  font-family: inherit;
   font-size: 11px;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.cg-board-week:hover:not(:disabled) {
+  background: rgba(30, 74, 125, 0.6);
+  color: var(--cg-head);
+}
+
+.cg-board-week:focus-visible {
+  outline: 2px solid var(--cg-today);
+  outline-offset: -2px;
+}
+
+/* Os dias da semana: eles só mostram as datas (não há zoom de dia). */
+.cg-board-day {
+  cursor: default;
+}
+
+.cg-board-day:hover:not(:disabled) {
+  background: transparent;
+  color: var(--cg-text-muted);
+}
+
+/* A navegação entre as semanas, nas pontas do cabeçalho. */
+.cg-board-nav {
+  position: absolute;
+  top: 2px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 26px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  color: var(--cg-text-muted);
+  cursor: pointer;
+}
+
+.cg-board-nav:hover {
+  background: var(--cg-surface-raised);
+  color: var(--cg-head);
+}
+
+.cg-board-nav:focus-visible {
+  outline: 2px solid var(--cg-today);
+  outline-offset: -2px;
+}
+
+.cg-board-nav svg {
+  width: 14px;
+  height: 14px;
+}
+
+.cg-board-nav-prev {
+  left: 2px;
+}
+
+.cg-board-nav-next {
+  right: 2px;
 }
 
 .cg-board-canvas {
