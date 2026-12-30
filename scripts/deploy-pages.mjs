@@ -61,7 +61,10 @@ const message = 'deploy: publica o build do Cronograma\n\nOrigem: ' + head
 const commit = capture('git', ['commit-tree', tree, '-m', message], { env })
 
 console.log('[deploy] envia para origin/' + branch)
-run('git', ['push', 'origin', commit + ':refs/heads/' + branch])
+// A branch e um artefato de publicacao: cada deploy substitui o conteudo
+// anterior. O commit nao tem ancestry (a arvore muda a cada build), entao o
+// envio precisa ser forcado para nao falhar como "non-fast-forward".
+run('git', ['push', '--force', 'origin', commit + ':refs/heads/' + branch])
 
 console.log('[deploy] pronto: ' + commit.slice(0, 7) + ' em ' + branch)
 rmSync(index, { force: true })
