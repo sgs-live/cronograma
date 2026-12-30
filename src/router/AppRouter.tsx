@@ -6,7 +6,7 @@ import { LoginPage } from '@/features/auth/LoginPage'
 import { ForgotPasswordPage } from '@/features/auth/ForgotPasswordPage'
 import { ResetPasswordPage } from '@/features/auth/ResetPasswordPage'
 import { RequireAuth } from '@/features/auth/RequireAuth'
-import { DashboardPage } from '@/features/dashboard/DashboardPage'
+import { HomePage } from '@/features/dashboard/HomePage'
 
 // Telas pesadas são carregadas sob demanda (code splitting).
 const SchedulePage = lazy(() =>
@@ -43,8 +43,11 @@ export function AppRouter() {
         <Route path="/reset-password" element={<ResetPasswordPage />} />
 
         <Route element={<RequireAuth />}>
+          {/* A tela inicial tem layout proprio (navbar de 51 px + rail de 80 px),
+              no padrao browserMate; o AppShell continua valendo para o quadro
+              do cronograma e para a composicao. */}
+          <Route path="/" element={<HomePage />} />
           <Route element={<AppShell />}>
-            <Route path="/" element={<DashboardPage />} />
             <Route path="/projects/:projectId" element={<SchedulePage />} />
             <Route path="/compositions/:compositionId" element={<CompositionPage />} />
           </Route>

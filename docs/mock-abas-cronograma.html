@@ -1,0 +1,1178 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mock — Abas Atividades e Linha do tempo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<style>
+/* =============================================================================
+ * Tela inicial no padrão browserMate.
+ *
+ * Medidas conferidas ao vivo em app.browsermate.io/processes (30/12/2026,
+ * viewport 1920 x 911). A paleta é fixa e escura: o quadro do cronograma e os
+ * modais continuam no azul-marinho atual (--background, --card, ...).
+ * ========================================================================== */
+:root {
+  --bm-app-bg: #10141d;
+  --bm-navbar-bg: rgba(5, 8, 14, .98);
+  --bm-navbar-border: rgba(47, 137, 252, .12);
+  --bm-rail-bg: #070b14;
+  --bm-card-bg: #111c2e;
+  --bm-tabs-bg: #0c1628;
+  --bm-meta-bg: rgba(0, 0, 0, .28);
+  --bm-line-05: rgba(255, 255, 255, .05);
+  --bm-line-06: rgba(255, 255, 255, .06);
+  --bm-line-08: rgba(255, 255, 255, .08);
+  --bm-accent: #2f89fc;
+  --bm-accent-light: #5ba3f5;
+  --bm-accent-pale: #6db3f8;
+  --bm-text: #e2ecf8;
+  --bm-text-name: #d4e8fc;
+  --bm-text-desc: #4a6888;
+  --bm-text-meta: #567090;
+  --bm-text-meta-strong: #7090b0;
+  --bm-text-tab: #7090b8;
+  --bm-text-tab-active: #6db3f8;
+  --bm-icon-meta: rgba(91, 163, 245, .45);
+  --bm-rail-icon: #8fb0d0;
+  --bm-rail-icon-active: #93c5fd;
+  --bm-danger: #f87171;
+}
+
+/* --------------------------------- estrutura -------------------------------- */
+.bm-app {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  background-color: var(--bm-app-bg);
+  background-image:
+    radial-gradient(ellipse at 15% 25%, rgba(47, 137, 252, .18) 0%, transparent 55%),
+    radial-gradient(ellipse at 85% 75%, rgba(124, 58, 237, .13) 0%, transparent 50%),
+    radial-gradient(ellipse at 50% 50%, rgba(6, 182, 212, .07) 0%, transparent 60%),
+    linear-gradient(rgba(255, 255, 255, .03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, .03) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 40px 40px, 40px 40px;
+  background-attachment: fixed;
+}
+.bm-navbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  height: 51px;
+  flex: none;
+  padding: 0 14px 0 21px;
+  background: var(--bm-navbar-bg);
+  border-bottom: 1px solid var(--bm-navbar-border);
+  box-shadow: 0 1px 32px rgba(0, 0, 0, .7);
+}
+.bm-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+.bm-brand-mark {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 11px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: conic-gradient(
+    from var(--bm-ring-angle, 0deg),
+    #2f89fc,
+    #a855f7,
+    #06b6d4,
+    #7c3aed,
+    #2f89fc
+  );
+  animation: bm-ring-spin 9s linear infinite;
+}
+.bm-brand-mark > span {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  background: #07090d;
+  display: grid;
+  place-items: center;
+}
+.bm-brand-mark svg {
+  width: 20px;
+  height: 20px;
+  color: var(--bm-accent-pale);
+}
+@property --bm-ring-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+@keyframes bm-ring-spin {
+  to {
+    --bm-ring-angle: 360deg;
+  }
+}
+.bm-brand-name {
+  font-family: 'Inter Variable', Inter, system-ui, sans-serif;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.4px;
+  background: linear-gradient(135deg, #fff 0%, #93c5fd 40%, #c4b5fd 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.bm-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 37px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 22px;
+  background: linear-gradient(135deg, #2f89fc 0%, #7c3aed 60%, #06b6d4 100%);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 0 18px rgba(47, 137, 252, 0.35);
+  transition: opacity 0.15s ease;
+}
+.bm-cta:hover {
+  opacity: 0.91;
+}
+.bm-cta:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.bm-cta svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* ----------------------------------- rail ----------------------------------- */
+.bm-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.bm-rail {
+  width: 80px;
+  flex: none;
+  background: var(--bm-rail-bg);
+  border-right: 1px solid var(--bm-line-05);
+  display: flex;
+  flex-direction: column;
+  position: sticky;
+  top: 51px;
+  height: calc(100dvh - 51px);
+}
+.bm-rail-top {
+  padding: 4px 8px;
+}
+.bm-rail-slot {
+  height: 26px;
+}
+.bm-rail-item {
+  width: 63px;
+  height: 38px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--bm-rail-icon);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.bm-rail-item + .bm-rail-item {
+  margin-top: 2px;
+}
+.bm-rail-item svg {
+  width: 19px;
+  height: 19px;
+}
+.bm-rail-item:hover {
+  background: rgba(47, 137, 252, 0.1);
+  color: var(--bm-rail-icon-active);
+}
+.bm-rail-item[aria-current='true'] {
+  background: rgba(47, 137, 252, 0.1);
+  color: var(--bm-rail-icon-active);
+}
+.bm-rail-sep {
+  height: 29px;
+  display: flex;
+  align-items: center;
+  padding: 0 4px;
+}
+.bm-rail-sep > span {
+  flex: 1;
+  height: 1px;
+  background: var(--bm-line-06);
+}
+.bm-rail-foot {
+  margin-top: auto;
+  height: 51px;
+  flex: none;
+  border-top: 1px solid var(--bm-line-06);
+  display: grid;
+  place-items: center;
+}
+.bm-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, rgba(47, 137, 252, 0.22), rgba(124, 58, 237, 0.16));
+  border: 1px solid rgba(47, 137, 252, 0.3);
+  color: #c8ddf0;
+  font-size: 12px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+/* --------------------------------- conteúdo --------------------------------- */
+.bm-main {
+  flex: 1;
+  min-width: 0;
+  padding: 26px 15px 24px;
+}
+.bm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 37px;
+}
+.bm-title {
+  margin: 0;
+  font-family: 'Inter Variable', Inter, system-ui, sans-serif;
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.8px;
+  background: linear-gradient(135deg, #fff 0%, #93c5fd 40%, #c4b5fd 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.bm-tools {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.bm-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 210px;
+  height: 32px;
+  padding: 0 10px 0 30px;
+  border: 1px solid var(--bm-line-06);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.03);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.bm-search:focus-within {
+  border-color: rgba(47, 137, 252, 0.45);
+  background: rgba(47, 137, 252, 0.06);
+}
+.bm-search > svg {
+  position: absolute;
+  left: 9px;
+  width: 13px;
+  height: 13px;
+  color: var(--bm-text-meta);
+}
+.bm-search input {
+  width: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--bm-text);
+  font-family: inherit;
+  font-size: 12px;
+}
+.bm-search input::placeholder {
+  color: var(--bm-text-meta);
+}
+.bm-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 20px;
+  border: 1px dashed;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.bm-pill svg {
+  width: 12px;
+  height: 12px;
+}
+.bm-pill-purple {
+  color: #a78bfa;
+  border-color: rgba(124, 58, 237, 0.4);
+  background: rgba(124, 58, 237, 0.06);
+}
+.bm-pill-purple:hover:not(:disabled) {
+  background: rgba(124, 58, 237, 0.14);
+  border-color: rgba(167, 139, 250, 0.8);
+  color: #c4b5fd;
+}
+.bm-pill:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.bm-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 37px;
+  padding: 0 12px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #c8ddf0;
+  font-size: 12px;
+  font-weight: 700;
+}
+.bm-status svg {
+  width: 12px;
+  height: 12px;
+  color: #8fb8ff;
+}
+.bm-divider {
+  height: 1px;
+  background: var(--bm-line-05);
+  margin: 12px 0 4px;
+}
+.bm-grid {
+  display: grid;
+  gap: 15px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+@media (max-width: 1380px) {
+  .bm-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 900px) {
+  .bm-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ----------------------------------- card ----------------------------------- */
+.bm-card {
+  position: relative;
+  overflow: hidden;
+  background: var(--bm-card-bg);
+  border: 1px solid var(--bm-line-08);
+  border-radius: 16px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.28);
+  transition: border-color 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
+}
+.bm-card:hover {
+  border-color: rgba(47, 137, 252, 0.3);
+  transform: translateY(-2px);
+  box-shadow: 0 14px 34px rgba(47, 137, 252, 0.18);
+}
+.bm-card-accent {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 2px;
+  z-index: 2;
+  background: linear-gradient(90deg, #2f89fc 0%, #7c3aed 55%, #06b6d4 100%);
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+.bm-card:hover .bm-card-accent {
+  opacity: 1;
+}
+.bm-card-tabs {
+  height: 44px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  background: var(--bm-tabs-bg);
+  border-bottom: 1px solid var(--bm-line-05);
+}
+.bm-card-tab {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--bm-text-tab);
+  font-size: 11.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+.bm-card-tab svg {
+  width: 12px;
+  height: 12px;
+}
+.bm-card-tab:hover {
+  color: #a0c0e0;
+  background: rgba(255, 255, 255, 0.02);
+}
+.bm-card-tab[aria-selected='true'] {
+  color: var(--bm-text-tab-active);
+  border-bottom-color: var(--bm-accent-light);
+  background: rgba(47, 137, 252, 0.04);
+}
+.bm-card-body {
+  padding: 14px 16px 12px;
+}
+.bm-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.bm-identity-icon {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(47, 137, 252, 0.22), rgba(124, 58, 237, 0.16));
+  border: 1px solid rgba(47, 137, 252, 0.3);
+  display: grid;
+  place-items: center;
+  color: var(--bm-accent-pale);
+}
+.bm-identity-icon svg {
+  width: 16px;
+  height: 16px;
+}
+.bm-identity-text {
+  min-width: 0;
+}
+.bm-identity-name {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--bm-text-name);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bm-identity-sub {
+  margin: 3px 0 0;
+  font-size: 11.5px;
+  color: var(--bm-text-desc);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bm-meta {
+  margin-top: 10px;
+  padding: 10px 13px;
+  border-radius: 10px;
+  background: var(--bm-meta-bg);
+  border: 1px solid var(--bm-line-06);
+  display: grid;
+  gap: 5px;
+}
+.bm-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+}
+.bm-meta-row > svg {
+  width: 11px;
+  height: 11px;
+  flex: none;
+  color: var(--bm-icon-meta);
+}
+.bm-meta-label {
+  font-weight: 600;
+  color: var(--bm-text-meta-strong);
+  flex: none;
+}
+.bm-meta-value {
+  color: var(--bm-text-meta);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bm-meta-value.is-accent {
+  color: var(--bm-accent-pale);
+}
+.bm-meta-value.is-warn {
+  color: #f8c471;
+}
+.bm-meta-value.is-muted {
+  color: var(--bm-text-desc);
+}
+.bm-list {
+  display: grid;
+  /* A lista tem rolagem interna: um cronograma com 60 atividades nao pode
+     esticar o card e desalinhar a grade (a mesma regra do elfio). */
+  max-height: 186px;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.bm-list-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+.bm-list-row:last-child {
+  border-bottom: 0;
+}
+.bm-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+  flex: none;
+}
+.bm-list-name {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #8eb8e0;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bm-list-meta {
+  font-size: 10.5px;
+  color: var(--bm-text-desc);
+  flex: none;
+}
+.bm-gantt {
+  border-radius: 10px;
+  background: var(--bm-meta-bg);
+  border: 1px solid var(--bm-line-06);
+  padding: 10px 12px 12px;
+}
+.bm-gantt-scale {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: var(--bm-text-desc);
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--bm-line-06);
+  margin-bottom: 8px;
+}
+.bm-gantt-rows {
+  display: grid;
+  gap: 6px;
+  max-height: 186px;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.bm-gantt-row {
+  display: grid;
+  grid-template-columns: 82px 1fr;
+  align-items: center;
+  gap: 8px;
+}
+.bm-gantt-label {
+  font-size: 10.5px;
+  color: var(--bm-text-meta);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bm-gantt-track {
+  position: relative;
+  height: 12px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.03);
+}
+.bm-gantt-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 4px;
+}
+.bm-gantt-bar > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.3);
+}
+.bm-actions {
+  display: flex;
+  justify-content: center;
+  gap: 7px;
+  margin-top: 13px;
+  flex-wrap: wrap;
+}
+.bm-act {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 33px;
+  padding: 0 16px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+}
+.bm-act svg {
+  width: 12px;
+  height: 12px;
+}
+.bm-act-primary {
+  background: linear-gradient(135deg, #1358b8 0%, #3090ff 100%);
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(47, 137, 252, 0.35);
+}
+.bm-act-primary:hover {
+  opacity: 0.9;
+}
+.bm-act-secondary {
+  background: rgba(47, 137, 252, 0.12);
+  color: var(--bm-accent-pale);
+  border-color: rgba(47, 137, 252, 0.28);
+}
+.bm-act-secondary:hover:not(:disabled) {
+  background: rgba(47, 137, 252, 0.2);
+  border-color: rgba(47, 137, 252, 0.5);
+}
+.bm-act-danger {
+  background: rgba(220, 38, 38, 0.12);
+  color: var(--bm-danger);
+  border-color: rgba(220, 38, 38, 0.25);
+}
+.bm-act-danger:hover:not(:disabled) {
+  background: rgba(220, 38, 38, 0.22);
+  border-color: rgba(220, 38, 38, 0.45);
+}
+.bm-act:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+.bm-empty {
+  grid-column: 1 / -1;
+  margin: 22px 0 0;
+  padding: 28px 34px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px dashed rgba(47, 137, 252, 0.2);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+.bm-empty-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(47, 137, 252, 0.22), rgba(124, 58, 237, 0.16));
+  border: 1px solid rgba(47, 137, 252, 0.3);
+  display: grid;
+  place-items: center;
+  color: #8fb8ff;
+}
+.bm-empty-icon svg {
+  width: 22px;
+  height: 22px;
+}
+.bm-empty h3 {
+  margin: 14px 0 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--bm-text-name);
+}
+.bm-empty p {
+  margin: 6px 0 0;
+  font-size: 11.5px;
+  color: var(--bm-text-meta);
+  max-width: 460px;
+}
+.bm-empty .bm-actions {
+  margin-top: 18px;
+}
+
+
+/* ===================== estilos novos das abas ===================== */
+.bm-tabbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 0 2px 7px; margin-bottom: 4px;
+  border-bottom: 1px solid var(--bm-line-05);
+}
+.bm-tabbar-count { font-size: 10.5px; color: var(--bm-text-meta); }
+.bm-tabbar-tools { display: flex; align-items: center; gap: 6px; }
+.bm-select {
+  height: 24px; padding: 0 6px; border-radius: 6px; cursor: pointer;
+  background: rgba(255, 255, 255, .04); border: 1px solid var(--bm-line-06);
+  color: var(--bm-text-meta-strong); font-size: 10.5px; font-family: inherit; outline: none;
+}
+
+.bm-tree { display: grid; }
+.bm-row {
+  display: grid; align-items: center; gap: 7px;
+  grid-template-columns: 14px 9px minmax(0, 1fr) auto;
+  padding: 3px 4px; border-radius: 6px;
+}
+.bm-row:hover { background: rgba(255, 255, 255, .03); }
+.bm-row--group { background: rgba(255, 255, 255, .035); margin-top: 3px; }
+.bm-row--sub { padding-left: 18px; grid-template-columns: 9px minmax(0, 1fr) auto; }
+.bm-tree { display: grid; max-height: 186px; overflow-y: auto; overflow-x: hidden; }
+.bm-toggle { width: 14px; height: 14px; display: grid; place-items: center; cursor: pointer; color: var(--bm-text-meta); background: none; border: 0; padding: 0; }
+.bm-toggle svg { width: 10px; height: 10px; transition: transform .15s ease; }
+.bm-toggle.is-closed svg { transform: rotate(-90deg); }
+.bm-num {
+  font-size: 9px; font-weight: 700; color: var(--bm-text-meta); flex: none;
+  min-width: 13px; text-align: center; font-variant-numeric: tabular-nums;
+  background: rgba(255, 255, 255, .06); border-radius: 3px; padding: 1px 3px;
+}
+.bm-dot { width: 8px; height: 8px; border-radius: 3px; flex: none; }
+.bm-row-main { min-width: 0; display: flex; align-items: center; gap: 6px; }
+.bm-row-main > .bm-name { flex: 0 1 auto; min-width: 0; }
+.bm-name { font-size: 11.5px; color: #8eb8e0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bm-row--group .bm-name { font-weight: 700; color: var(--bm-text-name); font-size: 12px; }
+.bm-tags { display: inline-flex; gap: 3px; flex: none; }
+.bm-tag { font-size: 8.5px; font-weight: 700; letter-spacing: .03em; padding: 1px 4px; border-radius: 3px; background: rgba(255, 255, 255, .07); color: #9ab4d0; }
+.bm-tag--more { background: transparent; color: var(--bm-text-desc); padding-left: 0; }
+.bm-row-side { display: flex; align-items: center; gap: 7px; flex: none; }
+.bm-period { font-size: 10px; color: var(--bm-text-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bm-prog { display: flex; align-items: center; gap: 5px; }
+.bm-prog-track { width: 30px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .08); overflow: hidden; }
+.bm-prog-fill { height: 100%; border-radius: 2px; }
+.bm-prog-value { font-size: 10px; color: var(--bm-text-meta); font-variant-numeric: tabular-nums; width: 24px; text-align: right; }
+/* Scrollbar dos paineis do card: nao e a barra nativa do Windows.
+   A trilha fica invisivel e o punho usa o azul da paleta browserMate. */
+.bm-tree, .bm-tl-rows, .bm-list, .bm-gantt-rows {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(91, 163, 245, .38) transparent;
+}
+.bm-tree::-webkit-scrollbar,
+.bm-tl-rows::-webkit-scrollbar,
+.bm-list::-webkit-scrollbar,
+.bm-gantt-rows::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.bm-tree::-webkit-scrollbar-track,
+.bm-tl-rows::-webkit-scrollbar-track,
+.bm-list::-webkit-scrollbar-track,
+.bm-gantt-rows::-webkit-scrollbar-track {
+  background: transparent;
+}
+.bm-tree::-webkit-scrollbar-thumb,
+.bm-tl-rows::-webkit-scrollbar-thumb,
+.bm-list::-webkit-scrollbar-thumb,
+.bm-gantt-rows::-webkit-scrollbar-thumb {
+  background: rgba(91, 163, 245, .32);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+.bm-tree::-webkit-scrollbar-thumb:hover,
+.bm-tl-rows::-webkit-scrollbar-thumb:hover,
+.bm-list::-webkit-scrollbar-thumb:hover,
+.bm-gantt-rows::-webkit-scrollbar-thumb:hover {
+  background: rgba(91, 163, 245, .55);
+  background-clip: padding-box;
+}
+.bm-panel-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 6px 4px 0; margin-top: 4px; border-top: 1px solid var(--bm-line-05);
+  font-size: 10px; color: var(--bm-text-desc);
+}
+
+
+.bm-tl {
+  border-radius: 10px; background: var(--bm-meta-bg); border: 1px solid var(--bm-line-06); padding: 9px 12px 10px;
+  display: grid; grid-template-columns: 92px 1fr; column-gap: 8px; row-gap: 6px;
+}
+.bm-tl-scale { grid-column: 2; grid-row: 1; position: relative; padding: 0 8px 14px 0; }
+.bm-tl-rows { grid-column: 1 / -1; grid-row: 2; }
+.bm-tl > .bm-panel-foot { grid-column: 1 / -1; grid-row: 3; }
+.bm-tl-scale { border-bottom: 1px solid var(--bm-line-06); font-size: 9.5px; color: var(--bm-text-desc); line-height: 1.5; }
+.bm-tl-scale-inner { position: relative; display: flex; justify-content: space-between; align-items: flex-end; }
+.bm-tl-scale-today { position: absolute; top: 100%; font-size: 8.5px; color: #f4bc4f; transform: translateX(-50%); }
+.bm-tl-year { font-size: 8px; color: #f4bc4f; margin-left: 1px; }
+.bm-tl-rows { display: grid; gap: 3px; max-height: 186px; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; }
+.bm-tl-row { display: grid; grid-template-columns: 92px 1fr; align-items: center; gap: 8px; }
+.bm-tl-label { font-size: 10px; color: var(--bm-text-meta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bm-tl-row--group .bm-tl-label { color: var(--bm-text-name); font-weight: 600; }
+.bm-tl-row--sub .bm-tl-label { padding-left: 10px; }
+.bm-tl-track { position: relative; height: 13px; border-radius: 3px; background: rgba(255, 255, 255, .03); }
+.bm-tl-row--sub .bm-tl-track { height: 8px; }
+.bm-tl-bar { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
+.bm-tl-bar > span { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: rgba(255, 255, 255, .32); }
+.bm-tl-chip { position: absolute; top: 0; height: 13px; font-size: 8px; font-weight: 700; line-height: 13px; padding: 0 3px; border-radius: 3px; color: #0b1220; }
+.bm-tl-today { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(244, 188, 79, .75); }
+.bm-tl-conflict { position: absolute; top: 50%; width: 5px; height: 5px; margin-top: -2px; border-radius: 50%; background: #f87171; box-shadow: 0 0 0 2px rgba(248, 113, 113, .25); }
+.bm-tl-diamond { position: absolute; top: 50%; width: 8px; height: 8px; margin-top: -4px; transform: rotate(45deg); border-radius: 2px; }
+</style>
+</head>
+<body>
+<div class="bm-app">
+  <header class="bm-navbar">
+    <div class="bm-brand">
+      <div class="bm-brand-mark" aria-hidden="true"><span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h10"/><path d="M6 12h9"/><path d="M11 18h7"/></svg>
+      </span></div>
+      <span class="bm-brand-name">Cronograma</span>
+    </div>
+    <div class="bm-avatar" title="dpestilli — menu do usuário">DP</div>
+  </header>
+  <div class="bm-body">
+    <nav class="bm-rail" aria-label="Navegação principal">
+      <div class="bm-rail-top">
+        <div class="bm-rail-slot" aria-hidden="true"></div>
+        <button class="bm-rail-item" aria-current="true" title="Cronogramas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h10"/><path d="M6 12h9"/><path d="M11 18h7"/></svg></button>
+        <button class="bm-rail-item" title="Composições"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.8 2.2a2 2 0 0 0-1.6 0L2.6 6.1a1 1 0 0 0 0 1.8l8.6 3.9a2 2 0 0 0 1.6 0l8.6-3.9a1 1 0 0 0 0-1.8Z"/><path d="m22 17.7-9.2 4.1a2 2 0 0 1-1.6 0L2 17.7"/><path d="m22 12.7-9.2 4.1a2 2 0 0 1-1.6 0L2 12.7"/></svg></button>
+        <button class="bm-rail-item" title="Compartilhados comigo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9"/><path d="M16 3.1a4 4 0 0 1 0 7.8"/></svg></button>
+        <div class="bm-rail-sep" aria-hidden="true"><span></span></div>
+        <button class="bm-rail-item" title="Novo cronograma"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button>
+        <button class="bm-rail-item" title="Nova composição"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 20a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2Z"/><path d="M16 18a2 2 0 0 0 2 2H8a2 2 0 0 1-2-2V8"/></svg></button>
+      </div>
+    </nav>
+    <main class="bm-main">
+      <div class="bm-head">
+        <h1 class="bm-title">Meus Cronogramas</h1>
+      </div>
+      <div class="bm-divider"></div>
+      <div class="bm-grid" id="grid"></div>
+    </main>
+  </div>
+</div>
+
+<script>
+const DATA = {"tasks":[{"id":"ffb0c6cc-2506-4d18-8396-f59ee7d80407","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","parent_id":"47a082d5-85ae-466d-a6f5-59cc11831435","name":"Criação do código base","start_date":"2026-11-07","end_date":"2026-11-13","progress":100,"color":"#db2777","position":0,"is_milestone":false,"responsible_name":"Karina Aparecida","sector_name":"SGS"},{"id":"27a74568-1117-431e-9484-3ac45830fb10","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"aa1e7b38-e3de-4af7-ba15-fd16a0ced43c","name":"Criar - Infoeproc","start_date":"2027-01-18","end_date":"2027-01-28","progress":0,"color":"#2563eb","position":0,"is_milestone":false,"responsible_name":"Bruno Erwene","sector_name":"SGS"},{"id":"a1b2c3d4-2004-4a1b-8c1d-000000000001","project_id":"a1b2c3d4-0001-4a1b-8c1d-000000000001","parent_id":"a1b2c3d4-1002-4a1b-8c1d-000000000001","name":"Prepare brief","start_date":"2026-02-02","end_date":"2026-02-20","progress":0,"color":"#c0c662","position":0,"is_milestone":false,"responsible_name":null,"sector_name":null},{"id":"7d6ee4d3-1349-4ab9-bfb3-c8923dad0c11","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","parent_id":"8b929cb9-eba4-44ff-b1a6-5712097b7cbb","name":"Análise da capacidade atual","start_date":"2026-12-04","end_date":"2027-01-11","progress":0,"color":"#2563eb","position":0,"is_milestone":false,"responsible_name":"Glaucio Palao","sector_name":"STI 4"},{"id":"a1b2c3d4-2006-4a1b-8c1d-000000000001","project_id":"a1b2c3d4-0001-4a1b-8c1d-000000000001","parent_id":"a1b2c3d4-1003-4a1b-8c1d-000000000001","name":"Prepare brief","start_date":"2026-03-02","end_date":"2026-03-20","progress":0,"color":"#f48e5e","position":0,"is_milestone":false,"responsible_name":null,"sector_name":null},{"id":"e00fda48-b131-4a78-adac-8fd811468751","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"c73871da-73a2-4bdb-bc84-0aecbbe4b939","name":"Especificar - máquinas virtuais","start_date":"2027-01-07","end_date":"2027-01-11","progress":0,"color":"#2563eb","position":0,"is_milestone":false,"responsible_name":"Roberto Portela","sector_name":"STI 1"},{"id":"e6536435-f8c7-4e13-b547-a404efed2812","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"564a1741-0044-4952-bff3-bb955c2cd7bf","name":"Planejar -  treinamentos","start_date":"2027-01-18","end_date":"2027-01-20","progress":0,"color":"#2563eb","position":0,"is_milestone":false,"responsible_name":"Leonardo Barros;David Pestilli","sector_name":"SGS"},{"id":"b9877ee8-c5d0-44bc-91de-a68d70d9f33e","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","parent_id":null,"name":"Bot","start_date":"2026-10-26","end_date":"2027-01-15","progress":0,"color":"#7c3aed","position":0,"is_milestone":false,"responsible_name":null,"sector_name":"STI 1;SGS"},{"id":"37fbc2a3-37e0-4f3e-a5d7-94269d5e0e30","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","parent_id":"b9877ee8-c5d0-44bc-91de-a68d70d9f33e","name":"Especificação Negocial","start_date":"2026-10-26","end_date":"2026-10-30","progress":100,"color":"#7c3aed","position":0,"is_milestone":false,"responsible_name":"Karina Aparecida","sector_name":"SGS"},{"id":"fc87e741-d938-4d5e-95e5-4da52ee3e933","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"e4d001b4-3c1a-44a5-8124-f7104402ab5c","name":"Especificar","start_date":"2027-04-01","end_date":"2027-04-05","progress":0,"color":"#2563eb","position":0,"is_milestone":false,"responsible_name":"Karina Aparecida","sector_name":"SGS"},{"id":"16122636-8cdd-4d1f-986c-ccd98dd679ec","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"b316a303-f939-4ee8-b4e5-23167dbbeded","name":"Criar - formulário","start_date":"2026-10-21","end_date":"2026-12-04","progress":100,"color":"#2563eb","position":0,"is_milestone":false,"responsible_name":"Roberto Portela;Pedro Lucena","sector_name":"STI 1"},{"id":"f2dc323b-18b2-4a17-a0dc-fdbfd0a88ede","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"e0591986-dacf-44af-8673-999c7ae0fbb8","name":"Incorporar -  expedição de MLE às atribuições do NAPE","start_date":"2027-01-18","end_date":"2027-01-26","progress":0,"color":"#2563eb","position":0,"is_milestone":false,"responsible_name":"Paula Lopes Gomes;Fabiano Martins","sector_name":"SGS;PRE"},{"id":"a6c40b54-5be9-4190-bef7-1f5abe4ddde1","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","parent_id":"534a21d3-14cd-450c-a543-5e72e3a65760","name":"Especificação Técnica","start_date":"2027-04-01","end_date":"2027-04-02","progress":0,"color":"#2563eb","position":0,"is_milestone":false,"responsible_name":"Karina Aparecida","sector_name":"SGS"},{"id":"d302ad76-57b4-4e29-a255-6a5c32b1132f","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"a4de6d2a-0fe0-421a-ac61-609395564ac3","name":"Ativar -  formulário","start_date":"2027-02-12","end_date":"2027-02-12","progress":0,"color":"#2563eb","position":0,"is_milestone":false,"responsible_name":"Pedro Lucena","sector_name":"STI 1"},{"id":"a1b2c3d4-2008-4a1b-8c1d-000000000001","project_id":"a1b2c3d4-0001-4a1b-8c1d-000000000001","parent_id":"a1b2c3d4-1004-4a1b-8c1d-000000000001","name":"Brief sales force","start_date":"2026-04-06","end_date":"2026-04-17","progress":0,"color":"#3db2d3","position":0,"is_milestone":false,"responsible_name":null,"sector_name":null},{"id":"e37a96c2-9ae4-41e9-ad45-843c5531000a","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"737c1630-bc8f-45b5-8237-a7e79193cf4d","name":"Criar - roteiro de testes","start_date":"2026-12-07","end_date":"2027-01-07","progress":70,"color":"#2563eb","position":0,"is_milestone":false,"responsible_name":"Leonardo Barros;David Pestilli;Everson Duarte","sector_name":"SGS"},{"id":"a1b2c3d4-2010-4a1b-8c1d-000000000001","project_id":"a1b2c3d4-0001-4a1b-8c1d-000000000001","parent_id":"a1b2c3d4-1005-4a1b-8c1d-000000000001","name":"Sales figures","start_date":"2026-01-19","end_date":"2026-02-06","progress":0,"color":"#f5636d","position":0,"is_milestone":false,"responsible_name":null,"sector_name":null},{"id":"a1b2c3d4-1001-4a1b-8c1d-000000000001","project_id":"a1b2c3d4-0001-4a1b-8c1d-000000000001","parent_id":null,"name":"Planning","start_date":"2026-01-05","end_date":"2026-02-27","progress":100,"color":"#f4bc4f","position":0,"is_milestone":false,"responsible_name":null,"sector_name":"Bob Johnson"},{"id":"a3864c74-db17-4e97-b5d6-32a9890cc123","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","parent_id":"4e1388c7-4144-47e9-a9ff-c474ce51b7aa","name":"Campanha de divulgação - Lançamento","start_date":"2027-02-15","end_date":"2027-02-15","progress":0,"color":"#2563eb","position":0,"is_milestone":false,"responsible_name":"Maria Cecilia Abbati","sector_name":"SPr 3.2"},{"id":"f6717b49-ac09-4480-8b0e-a499e9653c6a","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":null,"name":"Requisitos","start_date":"2026-09-25","end_date":"2026-10-21","progress":0,"color":"#2563eb","position":0,"is_milestone":false,"responsible_name":null,"sector_name":"SGS;SPI;STI 1;PRE;STI 4"},{"id":"6b48872d-0522-4d20-ad8e-cffa906c9837","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"e1fa1aec-f13f-4714-85b1-4e55036fa075","name":"Avaliar - medição","start_date":"2027-02-15","end_date":"2027-03-31","progress":0,"color":"#2563eb","position":0,"is_milestone":false,"responsible_name":"Paula Lopes Gomes;David Pestilli","sector_name":"PRE;SGS"},{"id":"e2ebd179-29bd-471d-9ec3-8946817f0439","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","parent_id":"84a7d307-5efb-4fc5-b235-5fa78d79c5f5","name":"Infoeproc","start_date":"2027-01-18","end_date":"2027-01-29","progress":0,"color":"#2563eb","position":0,"is_milestone":false,"responsible_name":"Bruno Erwene","sector_name":"SGS"},{"id":"a1b2c3d4-2001-4a1b-8c1d-000000000001","project_id":"a1b2c3d4-0001-4a1b-8c1d-000000000001","parent_id":"a1b2c3d4-1001-4a1b-8c1d-000000000001","name":"Set up team","start_date":"2026-01-05","end_date":"2026-01-23","progress":100,"color":"#f4bc4f","position":0,"is_milestone":false,"responsible_name":null,"sector_name":null},{"id":"18b48146-698d-4bf3-b65a-6b3a9a867bb6","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"f6717b49-ac09-4480-8b0e-a499e9653c6a","name":"Avaliar - automação UPJ IX","start_date":"2026-09-25","end_date":"2026-09-25","progress":100,"color":"#2563eb","position":0,"is_milestone":false,"responsible_name":"Fabio Hideki;Roberto Portela;Cintia Lumi;Igor Besse;Everson Duarte","sector_name":"SPI;STI"},{"id":"b2756b83-7fe0-47b6-bfd2-8298fa763fa0","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","parent_id":"b9877ee8-c5d0-44bc-91de-a68d70d9f33e","name":"Elaboração de requisitos","start_date":"2026-11-03","end_date":"2026-11-27","progress":100,"color":"#7c3aed","position":1,"is_milestone":false,"responsible_name":"Karina Aparecida","sector_name":"SGS"},{"id":"87d2e746-68ab-415e-86db-cc2e1e39f4eb","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","parent_id":"534a21d3-14cd-450c-a543-5e72e3a65760","name":"Desenvolvimento","start_date":"2027-04-05","end_date":"2027-04-23","progress":0,"color":"#2563eb","position":1,"is_milestone":false,"responsible_name":"Jader Barbosa","sector_name":"STI 5"},{"id":"4a709e59-954c-4910-a927-145b0f19ceec","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"564a1741-0044-4952-bff3-bb955c2cd7bf","name":"Treinar - UPJ IX","start_date":"2027-02-15","end_date":"2027-02-19","progress":0,"color":"#2563eb","position":1,"is_milestone":false,"responsible_name":"Karina Aparecida","sector_name":"SGS"},{"id":"c07decc6-579c-4dac-be30-6bed8c834c7f","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"e1fa1aec-f13f-4714-85b1-4e55036fa075","name":"Definir- escopo","start_date":"2027-04-01","end_date":"2027-04-16","progress":0,"color":"#2563eb","position":1,"is_milestone":false,"responsible_name":"Paula Lopes Gomes;Fabiano Martins","sector_name":"PRE;SGS"},{"id":"f3067ffc-f6b7-4a19-8b4d-16c114d6f46f","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"c73871da-73a2-4bdb-bc84-0aecbbe4b939","name":"Provisionar - máquinas virtuais","start_date":"2027-01-07","end_date":"2027-01-11","progress":0,"color":"#2563eb","position":1,"is_milestone":false,"responsible_name":"Glaucio Palao","sector_name":"STI 4"},{"id":"a1b2c3d4-2005-4a1b-8c1d-000000000001","project_id":"a1b2c3d4-0001-4a1b-8c1d-000000000001","parent_id":"a1b2c3d4-1002-4a1b-8c1d-000000000001","name":"Develop ideas","start_date":"2026-02-23","end_date":"2026-03-27","progress":100,"color":"#c0c662","position":1,"is_milestone":false,"responsible_name":null,"sector_name":null},{"id":"5b56a7c0-7567-4b53-9176-f8041517c561","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"737c1630-bc8f-45b5-8237-a7e79193cf4d","name":"Homologar - formulário","start_date":"2026-12-07","end_date":"2027-01-08","progress":50,"color":"#2563eb","position":1,"is_milestone":false,"responsible_name":"Pedro Lucena;Leonardo Barros","sector_name":"SGS;STI 1"},{"id":"37199185-058c-4722-ac2d-ea4184190629","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","parent_id":"47a082d5-85ae-466d-a6f5-59cc11831435","name":"Análise Microsoft","start_date":"2026-11-14","end_date":"2026-12-15","progress":80,"color":"#db2777","position":1,"is_milestone":false,"responsible_name":"Kaique","sector_name":"Microsoft"},{"id":"1a73547a-a6d7-4756-bb8b-88e7e08f787b","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"b316a303-f939-4ee8-b4e5-23167dbbeded","name":"Criar - robô de leitura dos dados estruturados do formulário","start_date":"2026-10-21","end_date":"2027-01-07","progress":70,"color":"#2563eb","position":1,"is_milestone":false,"responsible_name":"Pedro Lucena;Vitor Frota;Cintia Lumi;Igor Besse","sector_name":"STI 1"},{"id":"55dba534-a801-45d6-9583-df3fa3854e7b","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"e0591986-dacf-44af-8673-999c7ae0fbb8","name":"Definir - equipe do Nape para o Piloto","start_date":"2027-01-26","end_date":"2027-01-26","progress":0,"color":"#2563eb","position":1,"is_milestone":false,"responsible_name":"Fabiano Martins","sector_name":"SGS"},{"id":"3b184ccf-8dcb-4318-ab49-c1ab65f52b6a","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"f6717b49-ac09-4480-8b0e-a499e9653c6a","name":"Criar - plano do projeto","start_date":"2026-09-26","end_date":"2026-10-02","progress":100,"color":"#2563eb","position":1,"is_milestone":false,"responsible_name":"Paula Lopes Gomes","sector_name":"PRE"},{"id":"291e0a88-ec95-4609-b54d-ce329660aad5","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","parent_id":"4e1388c7-4144-47e9-a9ff-c474ce51b7aa","name":"Piloto","start_date":"2027-02-16","end_date":"2027-02-19","progress":0,"color":"#2563eb","position":1,"is_milestone":false,"responsible_name":"David Pestilli","sector_name":"SGS"},{"id":"b316a303-f939-4ee8-b4e5-23167dbbeded","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":null,"name":"Desenvolvimento","start_date":"2026-10-21","end_date":"2027-01-11","progress":0,"color":"#7c3aed","position":1,"is_milestone":false,"responsible_name":null,"sector_name":"STI 1"},{"id":"a1b2c3d4-1002-4a1b-8c1d-000000000001","project_id":"a1b2c3d4-0001-4a1b-8c1d-000000000001","parent_id":null,"name":"Packaging","start_date":"2026-02-02","end_date":"2026-03-27","progress":100,"color":"#c0c662","position":1,"is_milestone":false,"responsible_name":null,"sector_name":"Henry Leblanc"},{"id":"47a082d5-85ae-466d-a6f5-59cc11831435","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","parent_id":null,"name":"Extensão","start_date":"2026-11-07","end_date":"2027-01-08","progress":0,"color":"#db2777","position":1,"is_milestone":false,"responsible_name":null,"sector_name":"Microsoft;SGS"},{"id":"a1b2c3d4-2007-4a1b-8c1d-000000000001","project_id":"a1b2c3d4-0001-4a1b-8c1d-000000000001","parent_id":"a1b2c3d4-1003-4a1b-8c1d-000000000001","name":"Develop ideas","start_date":"2026-03-23","end_date":"2026-04-24","progress":0,"color":"#f48e5e","position":1,"is_milestone":false,"responsible_name":null,"sector_name":null},{"id":"a1b2c3d4-2009-4a1b-8c1d-000000000001","project_id":"a1b2c3d4-0001-4a1b-8c1d-000000000001","parent_id":"a1b2c3d4-1004-4a1b-8c1d-000000000001","name":"Sales Channels","start_date":"2026-04-20","end_date":"2026-04-30","progress":0,"color":"#3db2d3","position":1,"is_milestone":false,"responsible_name":null,"sector_name":null},{"id":"0516fd70-fd38-4c54-ba1b-125b4a95aeb8","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"a4de6d2a-0fe0-421a-ac61-609395564ac3","name":"Ativar - localizadores UPJ IX","start_date":"2027-02-12","end_date":"2027-02-12","progress":0,"color":"#2563eb","position":1,"is_milestone":false,"responsible_name":"Karina Aparecida","sector_name":"SGS"},{"id":"8b4c0e14-7570-4fed-9869-5e083e29eac1","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","parent_id":"84a7d307-5efb-4fc5-b235-5fa78d79c5f5","name":"Ato Nor. e Prov. Conjun - Minuta","start_date":"2027-01-18","end_date":"2027-01-29","progress":0,"color":"#d97706","position":1,"is_milestone":false,"responsible_name":"Bruno Erwene;Paula Lopes Gomes","sector_name":"SGS;PRE"},{"id":"a1b2c3d4-2011-4a1b-8c1d-000000000001","project_id":"a1b2c3d4-0001-4a1b-8c1d-000000000001","parent_id":"a1b2c3d4-1005-4a1b-8c1d-000000000001","name":"New leads","start_date":"2026-02-09","end_date":"2026-02-27","progress":100,"color":"#f5636d","position":1,"is_milestone":false,"responsible_name":null,"sector_name":null},{"id":"a1b2c3d4-2002-4a1b-8c1d-000000000001","project_id":"a1b2c3d4-0001-4a1b-8c1d-000000000001","parent_id":"a1b2c3d4-1001-4a1b-8c1d-000000000001","name":"Set up budget","start_date":"2026-01-26","end_date":"2026-02-13","progress":0,"color":"#f4bc4f","position":1,"is_milestone":false,"responsible_name":null,"sector_name":null},{"id":"d18c5e41-a876-4f17-8362-78f8c6e3d00d","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","parent_id":"8b929cb9-eba4-44ff-b1a6-5712097b7cbb","name":"Preparação do ambiente","start_date":"2027-01-12","end_date":"2027-01-15","progress":0,"color":"#2563eb","position":1,"is_milestone":false,"responsible_name":"Glaucio Palao","sector_name":"STI 4"},{"id":"f33cd71a-8389-46a8-b96c-0ec45662fc01","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"aa1e7b38-e3de-4af7-ba15-fd16a0ced43c","name":"Planejar - divulgação à advocacia","start_date":"2027-01-29","end_date":"2027-02-05","progress":0,"color":"#2563eb","position":1,"is_milestone":false,"responsible_name":"Maria Cecília Abbati","sector_name":"SPr 3.2"},{"id":"9138ce29-4c1e-4ae8-95c0-b3f92734901f","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"e4d001b4-3c1a-44a5-8124-f7104402ab5c","name":"Desenvolver","start_date":"2027-04-06","end_date":"2027-04-23","progress":0,"color":"#2563eb","position":1,"is_milestone":false,"responsible_name":"Jader Alvez Rosa","sector_name":"STI 5"},{"id":"0f968cd5-b270-4f18-96b7-5e2d038ee535","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"e1fa1aec-f13f-4714-85b1-4e55036fa075","name":"Definir - estrutura","start_date":"2027-04-19","end_date":"2027-04-30","progress":0,"color":"#2563eb","position":2,"is_milestone":false,"responsible_name":"Paula Lopes Gomes;Glaucio Palao Silva;Fabiano Martins","sector_name":"SGS;STI 1;PRE"},{"id":"a1b2c3d4-2003-4a1b-8c1d-000000000001","project_id":"a1b2c3d4-0001-4a1b-8c1d-000000000001","parent_id":"a1b2c3d4-1001-4a1b-8c1d-000000000001","name":"Prepare launch plan","start_date":"2026-02-16","end_date":"2026-02-27","progress":0,"color":"#f4bc4f","position":2,"is_milestone":false,"responsible_name":null,"sector_name":null},{"id":"17f2901c-227b-455c-a0d0-6d6932d9ecec","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","parent_id":"8b929cb9-eba4-44ff-b1a6-5712097b7cbb","name":"Homologação","start_date":"2027-01-18","end_date":"2027-01-20","progress":0,"color":"#2563eb","position":2,"is_milestone":false,"responsible_name":"Karina Aparecida","sector_name":"SGS"},{"id":"cc54c2d2-d9c7-459b-9219-051c852b8baa","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"737c1630-bc8f-45b5-8237-a7e79193cf4d","name":"Acessar -  portal de custas hml","start_date":"2026-12-14","end_date":"2026-12-14","progress":100,"color":"#2563eb","position":2,"is_milestone":false,"responsible_name":"Karina Aparecida","sector_name":"SGS"},{"id":"beb1d0a6-56bd-443b-a85b-2f8fed557bcc","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","parent_id":"47a082d5-85ae-466d-a6f5-59cc11831435","name":"Homologação","start_date":"2026-12-11","end_date":"2027-01-08","progress":70,"color":"#db2777","position":2,"is_milestone":false,"responsible_name":"Karina Aparecida","sector_name":"SGS"},{"id":"88178871-2d6e-44d6-9e7c-585e7a7ea6dc","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","parent_id":"534a21d3-14cd-450c-a543-5e72e3a65760","name":"Homologação","start_date":"2027-04-26","end_date":"2027-04-28","progress":0,"color":"#2563eb","position":2,"is_milestone":false,"responsible_name":"Karina Aparecida","sector_name":"SGS"},{"id":"737c1630-bc8f-45b5-8237-a7e79193cf4d","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":null,"name":"Homologação","start_date":"2026-12-07","end_date":"2027-01-18","progress":0,"color":"#f4bc4f","position":2,"is_milestone":false,"responsible_name":null,"sector_name":"SGS;STI 1;SPI"},{"id":"6467f9c3-957d-40dc-88ce-cff7e29d5f79","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","parent_id":"b9877ee8-c5d0-44bc-91de-a68d70d9f33e","name":"Criação do código base","start_date":"2026-11-27","end_date":"2026-12-03","progress":100,"color":"#7c3aed","position":2,"is_milestone":false,"responsible_name":"Pedro Lucena","sector_name":"STI 1"},{"id":"5d2dadb0-7804-4a03-8080-811194038463","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"f6717b49-ac09-4480-8b0e-a499e9653c6a","name":"Definir - responsáveis do projeto","start_date":"2026-10-05","end_date":"2026-10-05","progress":100,"color":"#2563eb","position":2,"is_milestone":false,"responsible_name":"Paula Lopes Gomes","sector_name":"PRE"},{"id":"a1b2c3d4-2012-4a1b-8c1d-000000000001","project_id":"a1b2c3d4-0001-4a1b-8c1d-000000000001","parent_id":"a1b2c3d4-1005-4a1b-8c1d-000000000001","name":"Review process","start_date":"2026-03-02","end_date":"2026-03-13","progress":0,"color":"#f5636d","position":2,"is_milestone":false,"responsible_name":null,"sector_name":null},{"id":"01fd10fa-ab38-4af8-b018-0cab9061a60a","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"b316a303-f939-4ee8-b4e5-23167dbbeded","name":"Adaptar - robô de preenchimento do portal de custas","start_date":"2026-10-21","end_date":"2027-01-07","progress":70,"color":"#2563eb","position":2,"is_milestone":false,"responsible_name":"Pedro Lucena;Vitor Frota;Cintia Lumi;Igor Besse","sector_name":"STI 1"},{"id":"b70142ec-92f6-427b-859c-707167e85bc3","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"c73871da-73a2-4bdb-bc84-0aecbbe4b939","name":"Preparar - ambiente","start_date":"2027-01-11","end_date":"2027-01-13","progress":0,"color":"#2563eb","position":2,"is_milestone":false,"responsible_name":"Karina","sector_name":"SGS"},{"id":"8b929cb9-eba4-44ff-b1a6-5712097b7cbb","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","parent_id":null,"name":"Infraestrutura","start_date":"2026-12-04","end_date":"2027-01-20","progress":0,"color":"#c0c662","position":2,"is_milestone":false,"responsible_name":null,"sector_name":"STI 4;SGS"},{"id":"9071cdc5-8171-4654-9815-55d66498aaae","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"aa1e7b38-e3de-4af7-ba15-fd16a0ced43c","name":"Criar - minuta do ato normativo do piloto na UPJ IX","start_date":"2027-02-01","end_date":"2027-02-05","progress":0,"color":"#2563eb","position":2,"is_milestone":false,"responsible_name":null,"sector_name":"SPI;COR"},{"id":"4921546b-f078-40c5-bb50-e3eba2a865b2","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","parent_id":"84a7d307-5efb-4fc5-b235-5fa78d79c5f5","name":"Ato Nor. e Prov. Conjun - Aprovação e Publicação","start_date":"2027-02-01","end_date":"2027-02-01","progress":0,"color":"#2563eb","position":2,"is_milestone":true,"responsible_name":"Paula Lopes Gomes","sector_name":"PRE"},{"id":"26b1d845-f3c9-4650-9845-ea4626def104","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","parent_id":"4e1388c7-4144-47e9-a9ff-c474ce51b7aa","name":"Rajs 4 e 7 - Campinas e Santos","start_date":"2027-02-23","end_date":"2027-02-26","progress":0,"color":"#2563eb","position":2,"is_milestone":false,"responsible_name":"Karina Aparecida","sector_name":"SGS"},{"id":"b68804d0-0e1a-4f91-8515-1cc1d64b706d","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"a4de6d2a-0fe0-421a-ac61-609395564ac3","name":"Comunicar - formulário e operação UPJ IX","start_date":"2027-02-12","end_date":"2027-02-12","progress":0,"color":"#2563eb","position":2,"is_milestone":false,"responsible_name":"Maria Cecília Abbati","sector_name":"SPr 3.2"},{"id":"28125161-9bcc-4648-95b2-dbce0d26733c","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"564a1741-0044-4952-bff3-bb955c2cd7bf","name":"Treinar - NAPE","start_date":"2027-01-21","end_date":"2027-01-22","progress":0,"color":"#2563eb","position":2,"is_milestone":false,"responsible_name":"David Pestilli","sector_name":"SGS"},{"id":"4047c257-26c0-4ce9-91a4-01a4209894c7","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"e4d001b4-3c1a-44a5-8124-f7104402ab5c","name":"Homologar","start_date":"2027-04-26","end_date":"2027-04-27","progress":0,"color":"#2563eb","position":2,"is_milestone":false,"responsible_name":"Karina Aparecida","sector_name":"SGS"},{"id":"a1b2c3d4-1003-4a1b-8c1d-000000000001","project_id":"a1b2c3d4-0001-4a1b-8c1d-000000000001","parent_id":null,"name":"Marketing","start_date":"2026-03-02","end_date":"2026-04-24","progress":100,"color":"#f48e5e","position":2,"is_milestone":false,"responsible_name":null,"sector_name":"Anne Hopkins"},{"id":"81516820-4fe3-4e38-b68d-23f9268be66a","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"564a1741-0044-4952-bff3-bb955c2cd7bf","name":"Treinar - UPJs Grupo 01","start_date":"2027-02-22","end_date":"2027-02-26","progress":0,"color":"#2563eb","position":3,"is_milestone":false,"responsible_name":"Karina Aparecida","sector_name":"SGS"},{"id":"9af93ff5-188e-4b79-952a-3616a545b874","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","parent_id":"534a21d3-14cd-450c-a543-5e72e3a65760","name":"Disponibilização","start_date":"2027-04-30","end_date":"2027-04-30","progress":0,"color":"#2563eb","position":3,"is_milestone":true,"responsible_name":"Jader Barbosa","sector_name":"STI 5"},{"id":"acdb9550-83da-4aeb-be55-e652885b08ef","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","parent_id":"84a7d307-5efb-4fc5-b235-5fa78d79c5f5","name":"Criar cronograma de implantação","start_date":"2027-02-02","end_date":"2027-02-05","progress":0,"color":"#2563eb","position":3,"is_milestone":false,"responsible_name":"David Pestilli;Fabiano Martins","sector_name":"SGS"},{"id":"1934a0da-62c2-46c6-bda1-91a7591f123c","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"b316a303-f939-4ee8-b4e5-23167dbbeded","name":"Integrar - formulário, robôs e testes finais","start_date":"2027-01-07","end_date":"2027-01-11","progress":0,"color":"#2563eb","position":3,"is_milestone":false,"responsible_name":"Pedro Lucena","sector_name":"STI 1"},{"id":"4caae02c-1bca-48ce-aca4-e7741b5bbb3f","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"a4de6d2a-0fe0-421a-ac61-609395564ac3","name":"Acompanhar  - Requerimentos e Deferimentos","start_date":"2027-02-12","end_date":"2027-02-19","progress":0,"color":"#2563eb","position":3,"is_milestone":false,"responsible_name":"David Pestilli","sector_name":"SGS"},{"id":"e14b81bb-6bab-4146-8e4d-65763a51fb28","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"aa1e7b38-e3de-4af7-ba15-fd16a0ced43c","name":"Publicar - ato normativo","start_date":"2027-02-11","end_date":"2027-02-12","progress":0,"color":"#2563eb","position":3,"is_milestone":false,"responsible_name":"Paula Lopes Gomes","sector_name":"PRE;COR"},{"id":"b3311eca-bc92-479d-aefe-67296e6d619b","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","parent_id":"4e1388c7-4144-47e9-a9ff-c474ce51b7aa","name":"Rajs 9 e 10 - S. J. dos Campos e Sorocaba","start_date":"2027-03-01","end_date":"2027-03-05","progress":0,"color":"#2563eb","position":3,"is_milestone":false,"responsible_name":"Karina Aparecida;David Pestilli","sector_name":"SGS"},{"id":"80c182fa-40e4-4de5-9f49-fab3f2c8e3b2","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"e4d001b4-3c1a-44a5-8124-f7104402ab5c","name":"Publicar","start_date":"2027-04-28","end_date":"2027-04-30","progress":0,"color":"#2563eb","position":3,"is_milestone":false,"responsible_name":"Jader Alves Rosa","sector_name":"STI 5"},{"id":"48329fbe-469f-4341-8922-4b217406af8c","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","parent_id":"b9877ee8-c5d0-44bc-91de-a68d70d9f33e","name":"Homologação","start_date":"2027-01-11","end_date":"2027-01-15","progress":0,"color":"#7c3aed","position":3,"is_milestone":false,"responsible_name":"Karina Aparecida","sector_name":"SGS"},{"id":"66e4fda8-0e38-499a-982f-eb2b2782c921","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"e1fa1aec-f13f-4714-85b1-4e55036fa075","name":"Ampliar - estrutura","start_date":"2027-05-03","end_date":"2027-06-30","progress":0,"color":"#2563eb","position":3,"is_milestone":false,"responsible_name":"Fabiano Martins;Glaucio Palao","sector_name":"SGS;STI 4"},{"id":"a1b2c3d4-1004-4a1b-8c1d-000000000001","project_id":"a1b2c3d4-0001-4a1b-8c1d-000000000001","parent_id":null,"name":"Sales","start_date":"2026-04-06","end_date":"2026-04-30","progress":100,"color":"#3db2d3","position":3,"is_milestone":false,"responsible_name":null,"sector_name":"Benjamin Otterson"},{"id":"8b6f1f42-6e15-404f-873b-041a63f4ea94","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"737c1630-bc8f-45b5-8237-a7e79193cf4d","name":"Homologar - robô leitura e robô preenchimento","start_date":"2027-01-07","end_date":"2027-01-15","progress":0,"color":"#2563eb","position":3,"is_milestone":false,"responsible_name":"Leonardo Barros;Pedro Lucena;David Pestilli","sector_name":"SGS;STI 1"},{"id":"85a4ff14-05bd-479f-bde6-f17455e1f10c","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"c73871da-73a2-4bdb-bc84-0aecbbe4b939","name":"Homologar - ambiente","start_date":"2027-01-14","end_date":"2027-01-15","progress":0,"color":"#2563eb","position":3,"is_milestone":false,"responsible_name":"Karina Aparecida","sector_name":"SGS"},{"id":"84a7d307-5efb-4fc5-b235-5fa78d79c5f5","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","parent_id":null,"name":"Implantação - Plano","start_date":"2027-01-18","end_date":"2027-02-12","progress":0,"color":"#d97706","position":3,"is_milestone":false,"responsible_name":null,"sector_name":"SGS;PRE;SPr 3.2"},{"id":"c73871da-73a2-4bdb-bc84-0aecbbe4b939","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":null,"name":"Infraestrutura","start_date":"2027-01-07","end_date":"2027-01-15","progress":0,"color":"#f5636d","position":3,"is_milestone":false,"responsible_name":null,"sector_name":"STI 4;STI 1;SGS"},{"id":"2117ea3b-5791-4944-85f9-106132945cce","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"f6717b49-ac09-4480-8b0e-a499e9653c6a","name":"Avaliar - volume de MLE no portal de custas","start_date":"2026-10-06","end_date":"2026-10-16","progress":100,"color":"#2563eb","position":3,"is_milestone":false,"responsible_name":"Paula Lopes Gomes;Vitor Frota;Glaucio Palao","sector_name":"PRE;STI 1;STI 4"},{"id":"e0591986-dacf-44af-8673-999c7ae0fbb8","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":null,"name":"Estrutura Operacional","start_date":"2027-01-18","end_date":"2027-01-26","progress":0,"color":"#16a34a","position":4,"is_milestone":false,"responsible_name":null,"sector_name":"SGS;PRE"},{"id":"83bbb948-a753-4762-9114-9e9ae62fdf32","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","parent_id":"84a7d307-5efb-4fc5-b235-5fa78d79c5f5","name":"Campanha de divulgação - Plano","start_date":"2027-02-10","end_date":"2027-02-12","progress":0,"color":"#2563eb","position":4,"is_milestone":false,"responsible_name":"Fabiano Martins;Paula Lopes Gomes","sector_name":"SGS;PRE"},{"id":"6ee6b2fd-9e65-4837-9a84-7bd69eb5ea4b","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"737c1630-bc8f-45b5-8237-a7e79193cf4d","name":"Disponibilizar - formulário em produção","start_date":"2027-01-11","end_date":"2027-01-15","progress":0,"color":"#2563eb","position":4,"is_milestone":false,"responsible_name":"Pedro Lucena","sector_name":"STI 1"},{"id":"761aa2ee-1dc5-47db-ae2f-a2b2a8c7e119","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"564a1741-0044-4952-bff3-bb955c2cd7bf","name":"Treinar - UPJs Grupo 02","start_date":"2027-03-01","end_date":"2027-03-05","progress":0,"color":"#2563eb","position":4,"is_milestone":false,"responsible_name":"Karina Aparecida","sector_name":"SGS"},{"id":"a1b2c3d4-1005-4a1b-8c1d-000000000001","project_id":"a1b2c3d4-0001-4a1b-8c1d-000000000001","parent_id":null,"name":"Collect Statistics","start_date":"2026-01-19","end_date":"2026-03-13","progress":100,"color":"#f5636d","position":4,"is_milestone":false,"responsible_name":null,"sector_name":"Kathy Gaines"},{"id":"318baed1-122d-43f6-9111-d9995451d98d","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"aa1e7b38-e3de-4af7-ba15-fd16a0ced43c","name":"Criar -  cronograma de expansão","start_date":"2027-02-11","end_date":"2027-02-12","progress":0,"color":"#2563eb","position":4,"is_milestone":false,"responsible_name":"Fabiano Martins","sector_name":"SGS"},{"id":"6bd3db9b-d383-4738-8c44-e5a3b4f404a5","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"f6717b49-ac09-4480-8b0e-a499e9653c6a","name":"Prototipar - formulário","start_date":"2026-10-06","end_date":"2026-10-13","progress":100,"color":"#2563eb","position":4,"is_milestone":false,"responsible_name":"Leonardo Barros;Everson Duarte","sector_name":"SGS"},{"id":"4e1388c7-4144-47e9-a9ff-c474ce51b7aa","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","parent_id":null,"name":"Implantação - Execução","start_date":"2027-02-15","end_date":"2027-03-25","progress":0,"color":"#16a34a","position":4,"is_milestone":false,"responsible_name":null,"sector_name":"SGS;SPr 3.2"},{"id":"68ba9a76-5e8a-47c6-816a-81aaa55252c7","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"a4de6d2a-0fe0-421a-ac61-609395564ac3","name":"Acompanhar - piloto UPJ IX","start_date":"2027-02-15","end_date":"2027-02-19","progress":0,"color":"#2563eb","position":4,"is_milestone":false,"responsible_name":"David Pestilli;Pedro Lucena","sector_name":"SGS;STI 1"},{"id":"9cfe4c16-9946-4f19-ab13-c3c40bd09951","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","parent_id":"4e1388c7-4144-47e9-a9ff-c474ce51b7aa","name":"Raj 1 - Capital e Grande São Paulo","start_date":"2027-03-08","end_date":"2027-03-12","progress":0,"color":"#2563eb","position":4,"is_milestone":false,"responsible_name":"Karina Aparecida;David Pestilli","sector_name":"SGS"},{"id":"574485b1-908e-47f5-8d8f-d57517076162","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"a4de6d2a-0fe0-421a-ac61-609395564ac3","name":"Ativar - localizadores grupos 1","start_date":"2027-02-22","end_date":"2027-02-22","progress":0,"color":"#2563eb","position":5,"is_milestone":false,"responsible_name":"Karina Aparecida","sector_name":"SGS"},{"id":"564a1741-0044-4952-bff3-bb955c2cd7bf","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":null,"name":"Capacitação","start_date":"2027-01-18","end_date":"2027-03-05","progress":0,"color":"#0891b2","position":5,"is_milestone":false,"responsible_name":null,"sector_name":"SGS"},{"id":"e2f8b7bc-bbc6-4488-b8d6-c3d018770988","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","parent_id":"4e1388c7-4144-47e9-a9ff-c474ce51b7aa","name":"Rajs 3 e 6 - Bauru e R. Preto","start_date":"2027-03-15","end_date":"2027-03-19","progress":0,"color":"#2563eb","position":5,"is_milestone":false,"responsible_name":"Karina Aparecida;David Pestilli","sector_name":"SGS"},{"id":"534a21d3-14cd-450c-a543-5e72e3a65760","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","parent_id":null,"name":"B.I","start_date":"2027-04-01","end_date":"2027-04-30","progress":0,"color":"#0891b2","position":5,"is_milestone":false,"responsible_name":null,"sector_name":"STI 5;SGS"},{"id":"8565bd0a-700d-4649-a83c-884ea3b57727","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"f6717b49-ac09-4480-8b0e-a499e9653c6a","name":"Avaliar - regras de negócio","start_date":"2026-10-14","end_date":"2026-10-20","progress":100,"color":"#2563eb","position":5,"is_milestone":false,"responsible_name":"Liliane Filgueira;Marciolei Almeida;Glaucia Andreia","sector_name":"SPI"},{"id":"f889012c-9fab-4c85-b24c-534307cd4507","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"737c1630-bc8f-45b5-8237-a7e79193cf4d","name":"Disponibilizar - robôs em produção","start_date":"2027-01-18","end_date":"2027-01-18","progress":0,"color":"#2563eb","position":5,"is_milestone":false,"responsible_name":"Pedro Lucena","sector_name":"STI 1"},{"id":"09b6ab76-a689-405a-ae7e-050a10572372","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"aa1e7b38-e3de-4af7-ba15-fd16a0ced43c","name":"Extender -  ato normativo às demais UPJs","start_date":"2027-02-15","end_date":"2027-02-16","progress":0,"color":"#2563eb","position":5,"is_milestone":false,"responsible_name":null,"sector_name":"SPI;COR"},{"id":"aa1e7b38-e3de-4af7-ba15-fd16a0ced43c","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":null,"name":"Implantação - Planejamento","start_date":"2027-01-18","end_date":"2027-02-16","progress":0,"color":"#c0c662","position":6,"is_milestone":false,"responsible_name":null,"sector_name":"SGS;SPI;PRE;COR;SPr 3.2"},{"id":"e8e72f9a-7d85-4e90-a9d5-55b75b7ae34e","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","parent_id":"4e1388c7-4144-47e9-a9ff-c474ce51b7aa","name":"Rajs 2, 5 e 8 - Araçatuba, P. Prudente e S. J. do R. Preto","start_date":"2027-03-22","end_date":"2027-03-25","progress":0,"color":"#2563eb","position":6,"is_milestone":false,"responsible_name":"Karina Aparecida;David Pestilli","sector_name":"SGS"},{"id":"1c41cad3-3eb4-4164-9569-50673b7eef2a","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"f6717b49-ac09-4480-8b0e-a499e9653c6a","name":"Criar - chamado de desenvolvimento","start_date":"2026-10-20","end_date":"2026-10-20","progress":100,"color":"#2563eb","position":6,"is_milestone":false,"responsible_name":"Leonardo BArros","sector_name":"SGS"},{"id":"7192a4cc-6943-40a5-b03c-b0af74e2736e","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"a4de6d2a-0fe0-421a-ac61-609395564ac3","name":"Comunicar - início operações Grupos 1","start_date":"2027-02-22","end_date":"2027-02-22","progress":0,"color":"#2563eb","position":6,"is_milestone":false,"responsible_name":"Maria Cecília Abbati","sector_name":"SPr 3.2"},{"id":"a4de6d2a-0fe0-421a-ac61-609395564ac3","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":null,"name":"Implantação - Execução","start_date":"2027-02-12","end_date":"2027-03-05","progress":0,"color":"#2563eb","position":7,"is_milestone":false,"responsible_name":null,"sector_name":"SGS;STI 1;SPr 3.2"},{"id":"08006dfd-00d6-4280-a149-cb8f6555df2d","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"f6717b49-ac09-4480-8b0e-a499e9653c6a","name":"Apresentar - projeto","start_date":"2026-10-20","end_date":"2026-10-20","progress":100,"color":"#2563eb","position":7,"is_milestone":false,"responsible_name":"Paula Lopes Gomes","sector_name":"PRE"},{"id":"c5829490-169c-4e5a-a095-752201f854b9","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"a4de6d2a-0fe0-421a-ac61-609395564ac3","name":"Acompanhar - operações Grupo 01","start_date":"2027-02-22","end_date":"2027-02-26","progress":0,"color":"#2563eb","position":7,"is_milestone":false,"responsible_name":"David Pestilli","sector_name":"SGS"},{"id":"29261bbd-9f59-4b32-a52d-60000dd58b08","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"f6717b49-ac09-4480-8b0e-a499e9653c6a","name":"Apresentar - versão final do formulário","start_date":"2026-10-20","end_date":"2026-10-20","progress":100,"color":"#2563eb","position":8,"is_milestone":false,"responsible_name":"Leonardo Barros","sector_name":"SPI;SGS"},{"id":"6eeb9c17-5717-4361-afff-a9b03d2870b2","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"a4de6d2a-0fe0-421a-ac61-609395564ac3","name":"Ativar - localizadores grupos 2","start_date":"2027-02-26","end_date":"2027-02-26","progress":0,"color":"#2563eb","position":8,"is_milestone":false,"responsible_name":"Karina Aparecida","sector_name":"SGS"},{"id":"e1fa1aec-f13f-4714-85b1-4e55036fa075","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":null,"name":"Escopo, Capacidade e Investimento","start_date":"2027-02-15","end_date":"2027-06-30","progress":0,"color":"#dc2626","position":8,"is_milestone":false,"responsible_name":null,"sector_name":"SGS;STI 4;SGP;PRE"},{"id":"e4d001b4-3c1a-44a5-8124-f7104402ab5c","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":null,"name":"B.I","start_date":"2027-04-01","end_date":"2027-04-30","progress":0,"color":"#16a34a","position":9,"is_milestone":false,"responsible_name":null,"sector_name":"SGS;STI 5"},{"id":"16cbff19-264e-4d2c-a1e9-9e0cd88bf14b","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"a4de6d2a-0fe0-421a-ac61-609395564ac3","name":"Comunicar - operações Grupos 2","start_date":"2027-02-26","end_date":"2027-02-26","progress":0,"color":"#2563eb","position":9,"is_milestone":false,"responsible_name":"Maria Cecilia Abbati","sector_name":"SPr 3.2"},{"id":"1e810140-f7bb-45a2-bf91-818ebd9717d3","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","parent_id":"a4de6d2a-0fe0-421a-ac61-609395564ac3","name":"Acompanhar - operações Grupo 02","start_date":"2027-03-01","end_date":"2027-03-05","progress":0,"color":"#2563eb","position":10,"is_milestone":false,"responsible_name":"David Pestilli","sector_name":"SGS"}],"projects":[{"id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","name":"Renajud Restrição","description":"Robô que executa pesquisas, bloqueios e desbloqueios na API do Renajud por meio de instruções contidas em lembretes os quais são produzidos por uma extensão de navegador preenchida por um usuário a cada solicitação.","owner_id":"2c467a78-f3ee-43ca-86d0-59a79999010d","created_at":"2026-12-22T07:08:59.890444-03:00","updated_at":"2026-12-22T07:08:59.890444-03:00"},{"id":"a1b2c3d4-0001-4a1b-8c1d-000000000001","name":"PROJECT MANAGEMENT","description":"Projeto de exemplo criado a partir do desenho de referência: cinco tarefas com suas subtarefas, responsáveis e dependências.","owner_id":"2c467a78-f3ee-43ca-86d0-59a79999010d","created_at":"2026-12-22T18:08:09.183032-03:00","updated_at":"2026-12-22T18:08:09.183032-03:00"},{"id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","name":"MLE","description":"","owner_id":"2c467a78-f3ee-43ca-86d0-59a79999010d","created_at":"2026-12-24T07:12:17.460561-03:00","updated_at":"2026-12-24T07:12:17.460561-03:00"}],"dependencies":[{"id":"a1b2c3d4-3001-4a1b-8c1d-000000000001","project_id":"a1b2c3d4-0001-4a1b-8c1d-000000000001","predecessor_id":"a1b2c3d4-2001-4a1b-8c1d-000000000001","successor_id":"a1b2c3d4-2002-4a1b-8c1d-000000000001","type":"FS","lag":0},{"id":"a1b2c3d4-3002-4a1b-8c1d-000000000001","project_id":"a1b2c3d4-0001-4a1b-8c1d-000000000001","predecessor_id":"a1b2c3d4-2002-4a1b-8c1d-000000000001","successor_id":"a1b2c3d4-2003-4a1b-8c1d-000000000001","type":"FS","lag":0},{"id":"a1b2c3d4-3003-4a1b-8c1d-000000000001","project_id":"a1b2c3d4-0001-4a1b-8c1d-000000000001","predecessor_id":"a1b2c3d4-2004-4a1b-8c1d-000000000001","successor_id":"a1b2c3d4-2005-4a1b-8c1d-000000000001","type":"FS","lag":0},{"id":"a1b2c3d4-3004-4a1b-8c1d-000000000001","project_id":"a1b2c3d4-0001-4a1b-8c1d-000000000001","predecessor_id":"a1b2c3d4-2006-4a1b-8c1d-000000000001","successor_id":"a1b2c3d4-2007-4a1b-8c1d-000000000001","type":"FS","lag":0},{"id":"a1b2c3d4-3005-4a1b-8c1d-000000000001","project_id":"a1b2c3d4-0001-4a1b-8c1d-000000000001","predecessor_id":"a1b2c3d4-2008-4a1b-8c1d-000000000001","successor_id":"a1b2c3d4-2009-4a1b-8c1d-000000000001","type":"FS","lag":0},{"id":"a1b2c3d4-3006-4a1b-8c1d-000000000001","project_id":"a1b2c3d4-0001-4a1b-8c1d-000000000001","predecessor_id":"a1b2c3d4-2010-4a1b-8c1d-000000000001","successor_id":"a1b2c3d4-2011-4a1b-8c1d-000000000001","type":"FS","lag":0},{"id":"a1b2c3d4-3007-4a1b-8c1d-000000000001","project_id":"a1b2c3d4-0001-4a1b-8c1d-000000000001","predecessor_id":"a1b2c3d4-2011-4a1b-8c1d-000000000001","successor_id":"a1b2c3d4-2012-4a1b-8c1d-000000000001","type":"FS","lag":0},{"id":"dc632acf-0d0a-4f3c-8c15-baf109aa13a4","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","predecessor_id":"37fbc2a3-37e0-4f3e-a5d7-94269d5e0e30","successor_id":"b2756b83-7fe0-47b6-bfd2-8298fa763fa0","type":"FS","lag":0},{"id":"f049757b-a9da-4fce-ad9c-607187371587","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","predecessor_id":"b2756b83-7fe0-47b6-bfd2-8298fa763fa0","successor_id":"6467f9c3-957d-40dc-88ce-cff7e29d5f79","type":"FS","lag":0},{"id":"0744fc8f-8f45-4566-ba1d-cd447f3c8a72","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","predecessor_id":"6467f9c3-957d-40dc-88ce-cff7e29d5f79","successor_id":"48329fbe-469f-4341-8922-4b217406af8c","type":"FS","lag":0},{"id":"b90dd6bb-0c83-40a1-8ddf-58901462ee72","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","predecessor_id":"ffb0c6cc-2506-4d18-8396-f59ee7d80407","successor_id":"37199185-058c-4722-ac2d-ea4184190629","type":"FS","lag":0},{"id":"0b3d0f5f-6d23-40f4-8a8d-58f98cb72c41","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","predecessor_id":"37199185-058c-4722-ac2d-ea4184190629","successor_id":"beb1d0a6-56bd-443b-a85b-2f8fed557bcc","type":"FS","lag":0},{"id":"2558e593-62e6-43c0-aadb-f8b66778a708","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","predecessor_id":"8b4c0e14-7570-4fed-9869-5e083e29eac1","successor_id":"4921546b-f078-40c5-bb50-e3eba2a865b2","type":"FS","lag":0},{"id":"231e7b23-fa3f-4364-80e8-94271ae56633","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","predecessor_id":"acdb9550-83da-4aeb-be55-e652885b08ef","successor_id":"83bbb948-a753-4762-9114-9e9ae62fdf32","type":"FS","lag":0},{"id":"04f51ffb-9362-44f8-9d6a-384b7b0e5e8d","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","predecessor_id":"a3864c74-db17-4e97-b5d6-32a9890cc123","successor_id":"291e0a88-ec95-4609-b54d-ce329660aad5","type":"FS","lag":0},{"id":"0089831e-21e8-4688-b211-c51649318971","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","predecessor_id":"7d6ee4d3-1349-4ab9-bfb3-c8923dad0c11","successor_id":"d18c5e41-a876-4f17-8362-78f8c6e3d00d","type":"FS","lag":0},{"id":"4b098c57-18df-4e7a-8c74-0d97b5d84b40","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","predecessor_id":"d18c5e41-a876-4f17-8362-78f8c6e3d00d","successor_id":"17f2901c-227b-455c-a0d0-6d6932d9ecec","type":"FS","lag":0},{"id":"b9f4a731-ae49-4af7-a8c1-b357f18bdb5f","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","predecessor_id":"291e0a88-ec95-4609-b54d-ce329660aad5","successor_id":"26b1d845-f3c9-4650-9845-ea4626def104","type":"FS","lag":0},{"id":"de6b59e6-7a29-4ff1-b670-9152896b6e95","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","predecessor_id":"a6c40b54-5be9-4190-bef7-1f5abe4ddde1","successor_id":"87d2e746-68ab-415e-86db-cc2e1e39f4eb","type":"FS","lag":0},{"id":"0e30dd97-ace4-4537-a242-98efff3b2916","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","predecessor_id":"87d2e746-68ab-415e-86db-cc2e1e39f4eb","successor_id":"88178871-2d6e-44d6-9e7c-585e7a7ea6dc","type":"FS","lag":0},{"id":"d2ba3602-4661-4419-af0f-2ee7c7d3ff0d","project_id":"72d7fcb0-5027-466e-94e5-3e9e8a20e215","predecessor_id":"88178871-2d6e-44d6-9e7c-585e7a7ea6dc","successor_id":"9af93ff5-188e-4b79-952a-3616a545b874","type":"FS","lag":0},{"id":"c8ce4460-89a0-4ab7-981b-e514e2201dd4","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","predecessor_id":"01fd10fa-ab38-4af8-b018-0cab9061a60a","successor_id":"1934a0da-62c2-46c6-bda1-91a7591f123c","type":"FS","lag":0},{"id":"a26c0bfd-9faa-483f-96fc-f58c4d3caec0","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","predecessor_id":"18b48146-698d-4bf3-b65a-6b3a9a867bb6","successor_id":"3b184ccf-8dcb-4318-ab49-c1ab65f52b6a","type":"FS","lag":0},{"id":"db0a675b-c723-4e06-8d79-b05ff55cd3c3","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","predecessor_id":"3b184ccf-8dcb-4318-ab49-c1ab65f52b6a","successor_id":"5d2dadb0-7804-4a03-8080-811194038463","type":"FS","lag":0},{"id":"26c16602-aa0a-40a1-8e20-ec1f42e4b691","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","predecessor_id":"5d2dadb0-7804-4a03-8080-811194038463","successor_id":"2117ea3b-5791-4944-85f9-106132945cce","type":"FS","lag":0},{"id":"3fab668b-3a5a-4628-89d3-c54fccd8c570","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","predecessor_id":"5d2dadb0-7804-4a03-8080-811194038463","successor_id":"6bd3db9b-d383-4738-8c44-e5a3b4f404a5","type":"FS","lag":0},{"id":"29f55942-cf3a-4d5d-9581-9ebab4dd1c39","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","predecessor_id":"6bd3db9b-d383-4738-8c44-e5a3b4f404a5","successor_id":"8565bd0a-700d-4649-a83c-884ea3b57727","type":"FS","lag":0},{"id":"666845ea-beae-4c8a-86d1-2d383d1abc6e","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","predecessor_id":"8565bd0a-700d-4649-a83c-884ea3b57727","successor_id":"1c41cad3-3eb4-4164-9569-50673b7eef2a","type":"FS","lag":0},{"id":"fa3981c4-5079-4cc5-9569-85016963004c","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","predecessor_id":"8565bd0a-700d-4649-a83c-884ea3b57727","successor_id":"08006dfd-00d6-4280-a149-cb8f6555df2d","type":"FS","lag":0},{"id":"f9975924-6629-4d1f-9db0-e1f0bab0fde2","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","predecessor_id":"8565bd0a-700d-4649-a83c-884ea3b57727","successor_id":"29261bbd-9f59-4b32-a52d-60000dd58b08","type":"FS","lag":0},{"id":"f84863d6-16e7-4321-81bf-6e042ea0dd15","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","predecessor_id":"08006dfd-00d6-4280-a149-cb8f6555df2d","successor_id":"29261bbd-9f59-4b32-a52d-60000dd58b08","type":"FS","lag":0},{"id":"7d717ad2-5dfd-4f76-b0b9-899b138b5123","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","predecessor_id":"29261bbd-9f59-4b32-a52d-60000dd58b08","successor_id":"1a73547a-a6d7-4756-bb8b-88e7e08f787b","type":"FS","lag":0},{"id":"10fdeb4d-405e-4875-922d-4ff96ec93ae6","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","predecessor_id":"29261bbd-9f59-4b32-a52d-60000dd58b08","successor_id":"01fd10fa-ab38-4af8-b018-0cab9061a60a","type":"FS","lag":0},{"id":"f982cee3-6cc0-403a-bce4-64fb023d825b","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","predecessor_id":"1a73547a-a6d7-4756-bb8b-88e7e08f787b","successor_id":"1934a0da-62c2-46c6-bda1-91a7591f123c","type":"FS","lag":0},{"id":"c75e9234-9da5-40e7-8fa3-fcd5ad0e4059","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","predecessor_id":"29261bbd-9f59-4b32-a52d-60000dd58b08","successor_id":"16122636-8cdd-4d1f-986c-ccd98dd679ec","type":"FS","lag":0},{"id":"281c0615-87e2-4819-bf45-8c78b1e19dd2","project_id":"7c14083e-a1b6-41b2-bdce-0a5fce27ffb4","predecessor_id":"16122636-8cdd-4d1f-986c-ccd98dd679ec","successor_id":"1934a0da-62c2-46c6-bda1-91a7591f123c","type":"FS","lag":0}]}
+;
+const TODAY = '2026-12-30';
+const MONTHS = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+
+/* ---------- utilitarios (espelham src/domain) ---------- */
+const dayIndex = (iso) => { const [y,m,d] = iso.split('-').map(Number); return Math.floor(Date.UTC(y, m-1, d)/86400000); };
+const fmt = (iso) => { if (!iso) return '—'; const [,m,d] = iso.split('-'); return d + '/' + m; };
+const period = (s, e) => (!s && !e) ? 'Sem datas' : (s && e && s !== e ? fmt(s) + ' → ' + fmt(e) : fmt(s || e));
+const splitNames = (v) => v ? v.split(/[;,]/).map(s => s.trim()).filter(Boolean) : [];
+const labelKey = (v) => v.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
+const lighten = (hex) => hex;
+
+function childrenOf(tasks) {
+  const map = new Map();
+  for (const t of tasks) {
+    if (!t.parent_id) continue;
+    const list = map.get(t.parent_id) || [];
+    list.push(t);
+    map.set(t.parent_id, list);
+  }
+  for (const list of map.values()) list.sort((a,b) => a.position - b.position);
+  return map;
+}
+function effectiveRanges(tasks) {
+  const kids = childrenOf(tasks);
+  const byId = new Map(tasks.map(t => [t.id, t]));
+  const cache = new Map();
+  const resolve = (id) => {
+    if (cache.has(id)) return cache.get(id);
+    const t = byId.get(id);
+    let start = t.start_date, end = t.end_date;
+    for (const c of (kids.get(id) || [])) {
+      const r = resolve(c.id);
+      if (r.start && (!start || r.start < start)) start = r.start;
+      if (r.end && (!end || r.end > end)) end = r.end;
+    }
+    const out = { start, end };
+    cache.set(id, out);
+    return out;
+  };
+  for (const t of tasks) resolve(t.id);
+  return cache;
+}
+/* Progresso do cronograma: a media das atividades reais (as que tem numero). */
+function scheduleProgress(tasks) {
+  const progresses = effectiveProgress(tasks);
+  const leaves = tasks.filter(t => !tasks.some(c => c.parent_id === t.id));
+  if (leaves.length === 0) return 0;
+  return Math.round(leaves.reduce((s, t) => s + progresses.get(t.id), 0) / leaves.length);
+}
+
+function effectiveProgress(tasks) {
+  const kids = childrenOf(tasks);
+  const byId = new Map(tasks.map(t => [t.id, t]));
+  const cache = new Map();
+  const resolve = (id) => {
+    if (cache.has(id)) return cache.get(id);
+    const t = byId.get(id);
+    const children = kids.get(id) || [];
+    let p = t.progress;
+    if (children.length) p = Math.round(children.reduce((s,c) => s + resolve(c.id), 0) / children.length);
+    cache.set(id, p);
+    return p;
+  };
+  for (const t of tasks) resolve(t.id);
+  return cache;
+}
+
+/* ---------- estado ---------- */
+const state = {
+  tab: {},
+  collapsed: {},
+  sort: {},
+};
+
+function tasksOf(projectId) {
+  return DATA.tasks.filter(t => t.project_id === projectId).map(t => ({
+    ...t,
+    progress: Number(t.progress || 0),
+    sector_name: t.sector_name,
+    responsible_name: t.responsible_name,
+  }));
+}
+
+function buildRows(projectId) {
+  const tasks = tasksOf(projectId);
+  const kids = childrenOf(tasks);
+  const ranges = effectiveRanges(tasks);
+  const progresses = effectiveProgress(tasks);
+  const roots = tasks.filter(t => !t.parent_id).sort((a,b) => a.position - b.position);
+  const deps = DATA.dependencies.filter(d => d.project_id === projectId);
+  const predsOf = new Map();
+  for (const d of deps) {
+    const list = predsOf.get(d.successor_id) || [];
+    list.push(d.predecessor_id);
+    predsOf.set(d.successor_id, list);
+  }
+  const groups = [];
+  roots.forEach((root, index) => {
+    const range = ranges.get(root.id);
+    const childRows = (kids.get(root.id) || []).map(child => {
+      const r = ranges.get(child.id);
+      return {
+        task: child, kind: 'sub', depth: 1, number: 0,
+        start: r.start, end: r.end, progress: progresses.get(child.id),
+        sectors: [], preds: (predsOf.get(child.id) || []).length,
+      };
+    });
+    // As subtarefas comecam recolhidas: o card mostra as atividades, e as
+    // subtarefas abrem no toque. (A escolha e do usuario, registrada na
+    // proposta das abas.)
+    const key = projectId + ':' + root.id;
+    if (state.collapsed[key] === undefined) state.collapsed[key] = true;
+    groups.push({
+      task: root, kind: 'group', depth: 0, number: index + 1,
+      start: range.start, end: range.end, progress: progresses.get(root.id),
+      sectors: splitNames(root.sector_name),
+      children: childRows,
+      preds: (predsOf.get(root.id) || []).length,
+    });
+  });
+  return { groups, tasks, ranges, progresses };
+}
+
+
+/* ---------- filtros (setor da raiz, responsavel da propria atividade) ---------- */
+/* A ordenacao acontece dentro da arvore: os grupos se ordenam entre si e as
+   subtarefas dentro do grupo. A hierarquia nunca se desmonta. */
+function sortGroups(groups, sort) {
+  const cmp = (a, b) => {
+    if (sort === 'start') return String(a.start || '9999').localeCompare(String(b.start || '9999'));
+    if (sort === 'progress') return a.progress - b.progress;
+    return a.number - b.number;
+  };
+  return groups.slice().sort(cmp).map(g => ({ ...g, children: g.children.slice().sort(cmp) }));
+}
+function flatten(groups, projectId) {
+  const out = [];
+  for (const g of groups) {
+    out.push(g);
+    if (state.collapsed[projectId + ':' + g.task.id]) continue;
+    for (const c of g.children) out.push(c);
+  }
+  return out;
+}
+
+/* ---------- render ---------- */
+const ICON = {
+  chevron: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
+};
+
+function tagsHtml(sectors) {
+  if (!sectors || !sectors.length) return '';
+  const shown = sectors.slice(0, 2);
+  const rest = sectors.length - shown.length;
+  return '<span class="bm-tags">' + shown.map(s => '<span class="bm-tag">' + s + '</span>').join('') +
+    (rest > 0 ? '<span class="bm-tag bm-tag--more">+' + rest + '</span>' : '') + '</span>';
+}
+
+function activitiesPanel(projectId, model) {
+  const sort = state.sort[projectId] || 'board';
+  const groups = sortGroups(model.groups, sort);
+  const rows = flatten(groups, projectId);
+  const total = model.tasks.length;
+  const shown = rows.length;
+
+  const body = rows.map(row => {
+    const t = row.task;
+    const isGroup = row.kind === 'group';
+    const closed = state.collapsed[projectId + ':' + t.id];
+    const color = t.color || '#64748b';
+    const cls = isGroup ? 'bm-row bm-row--group' : 'bm-row bm-row--sub';
+    const dot = '<span class="bm-dot" style="background:' + color + '"></span>';
+    const head = isGroup
+      ? '<button class="bm-toggle ' + (closed ? 'is-closed' : '') + '" data-toggle="' + t.id + '" data-project="' + projectId + '">' + ICON.chevron + '</button>' + dot
+      : dot;
+    const num = isGroup ? '<span class="bm-num">' + row.number + '</span>' : '';
+    const sectors = isGroup ? tagsHtml(row.sectors) : '';
+    return '<div class="' + cls + '">' + head +
+      '<span class="bm-row-main">' + num +
+      '<span class="bm-name" title="' + t.name + '">' + t.name + '</span>' + sectors + '</span>' +
+      '<span class="bm-row-side">' +
+      '<span class="bm-period">' + period(row.start, row.end) + '</span>' +
+      '<span class="bm-prog"><span class="bm-prog-track"><span class="bm-prog-fill" style="width:' + row.progress + '%;background:' + color + '"></span></span>' +
+      '<span class="bm-prog-value">' + row.progress + '%</span></span>' +
+      '</span></div>';
+  }).join('');
+
+  return '<div class="bm-tabbar">' +
+    '<span class="bm-tabbar-count">' + model.groups.length + ' atividades · ' +
+      model.tasks.filter(t => t.parent_id).length + ' subtarefas</span>' +
+    '<span class="bm-tabbar-tools">' +
+      '<select class="bm-select" data-sort="' + projectId + '">' +
+        '<option value="board"' + (sort === 'board' ? ' selected' : '') + '>Ordem do quadro</option>' +
+        '<option value="start"' + (sort === 'start' ? ' selected' : '') + '>Data de inicio</option>' +
+        '<option value="progress"' + (sort === 'progress' ? ' selected' : '') + '>Progresso</option>' +
+      '</select>' +
+    '</span></div>' +
+    '<div class="bm-tree">' + body + '</div>' +
+    '<div class="bm-panel-foot"><span>' + shown + ' de ' + total + ' linhas</span>' +
+      '<span>' + (model.tasks.filter(t => !t.start_date).length) + ' sem data</span></div>';
+}
+
+function timelinePanel(projectId, model) {
+  const groups = sortGroups(model.groups, 'board');
+  const rows = flatten(groups, projectId);
+  let min = null, max = null;
+  for (const r of rows) {
+    if (r.start && (min === null || r.start < min)) min = r.start;
+    if (r.end && (max === null || r.end > max)) max = r.end;
+  }
+  if (!min || !max) return '<p class="bm-list-meta px-1 py-4 text-center">Sem datas para desenhar a linha do tempo.</p>';
+  const d0 = dayIndex(min), d1 = dayIndex(max), span = Math.max(1, d1 - d0);
+  const pos = (iso) => ((dayIndex(iso) - d0) / span) * 100;
+
+  const months = [];
+  let m = Number(min.slice(5,7)), y = Number(min.slice(0,4));
+  const mEnd = Number(max.slice(5,7)), yEnd = Number(max.slice(0,4));
+  while (y < yEnd || (y === yEnd && m <= mEnd)) {
+    months.push({ label: MONTHS[m-1], year: y, m: m });
+    m += 1;
+    if (m > 12) { m = 1; y += 1; }
+  }
+  const scale = months.map(x => '<span>' + x.label + (x.m === 1 || x === months[0] ? '<span class="bm-tl-year">/' + String(x.year).slice(2) + '</span>' : '') + '</span>').join('');
+  const todayPct = ((dayIndex(TODAY) - d0) / span) * 100;
+  const todayVisible = todayPct >= 0 && todayPct <= 100;
+
+  const bar = (row) => {
+    if (!row.start) return '';
+    const color = row.task.color || '#64748b';
+    const left = pos(row.start);
+    const right = row.end ? pos(row.end) : left + 1;
+    const width = Math.max(1.5, right - left);
+    const offset = Math.min(left, 100 - width);
+    const chips = row.kind === 'group' && row.sectors && row.sectors.length
+      ? '<span class="bm-tl-chip" style="left:' + offset + '%;background:' + color + '">' + row.sectors[0] + '</span>' : '';
+    return '<span class="bm-tl-bar" style="left:' + offset + '%;width:' + width + '%;background:' + color + '">' +
+      '<span style="width:' + row.progress + '%"></span></span>' + chips;
+  };
+
+  const body = rows.map(row => {
+    const cls = row.kind === 'group' ? 'bm-tl-row bm-tl-row--group' : 'bm-tl-row bm-tl-row--sub';
+    const today = todayVisible ? '<span class="bm-tl-today" style="left:' + todayPct + '%"></span>' : '';
+    return '<div class="' + cls + '"><span class="bm-tl-label" title="' + row.task.name + '">' + row.task.name + '</span>' +
+      '<span class="bm-tl-track">' + bar(row) + today + '</span></div>';
+  }).join('');
+
+  return '<div class="bm-tl"><div class="bm-tl-scale"><div class="bm-tl-scale-inner">' + scale +
+    (todayVisible ? '<span class="bm-tl-scale-today" style="left:' + todayPct + '%">hoje</span>' : '') +
+    '</div></div><div class="bm-tl-rows">' + body + '</div>' +
+    '<div class="bm-panel-foot" style="border:0;margin:0;padding:7px 0 0"><span>' + period(min, max) + '</span>' +
+    '<span>' + groups.length + ' atividades</span></div></div>';
+}
+
+function cardHtml(project) {
+  const model = buildRows(project.id);
+  const forced = (location.hash || '').replace('#', '');
+  const tab = state.tab[project.id] || (forced === 'timeline' ? 'timeline' : forced === 'profile' ? 'profile' : 'activities');
+  const first = model.groups[0];
+  const subtasks = model.tasks.filter(t => t.parent_id).length;
+  const subtitle = model.groups.length + ' atividades · ' + subtasks + ' subtarefas · ' + period(first ? first.start : null, first ? first.end : null);
+  const tabs = [
+    { key: 'profile', label: 'Perfil' },
+    { key: 'activities', label: 'Atividades' },
+    { key: 'timeline', label: 'Linha do tempo' },
+  ];
+  const panels = {
+    profile: '<div class="bm-meta">' +
+      '<div class="bm-meta-row"><span class="bm-meta-label">ID</span><span class="bm-meta-value">' + project.id.slice(0, 8) + '</span></div>' +
+      '<div class="bm-meta-row"><span class="bm-meta-label">Progresso</span><span class="bm-meta-value">' + scheduleProgress(model.tasks) + '%</span></div>' +
+      '<div class="bm-meta-row"><span class="bm-meta-label">Permissão</span><span class="bm-meta-value">Dono</span></div>' +
+      '</div>',
+    activities: activitiesPanel(project.id, model),
+    timeline: timelinePanel(project.id, model),
+  };
+  return '<article class="bm-card">' +
+    '<div class="bm-card-accent"></div>' +
+    '<div class="bm-card-tabs">' + tabs.map(t =>
+      '<button class="bm-card-tab" data-tab="' + t.key + '" data-project="' + project.id + '"' +
+      (t.key === tab ? ' aria-selected="true"' : '') + '>' + t.label + '</button>').join('') + '</div>' +
+    '<div class="bm-card-body">' +
+      '<div class="bm-identity"><div class="bm-identity-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h10"/><path d="M6 12h9"/><path d="M11 18h7"/></svg></div>' +
+      '<div class="bm-identity-text"><h2 class="bm-identity-name">' + project.name + '</h2>' +
+      '<p class="bm-identity-sub">' + subtitle + '</p></div></div>' +
+      tabs.map(t => '<div' + (t.key === tab ? '' : ' hidden') + '>' + panels[t.key] + '</div>').join('') +
+      '<div class="bm-actions"><button class="bm-act bm-act-primary">Abrir</button>' +
+      '<button class="bm-act bm-act-secondary">Compartilhar</button>' +
+      '<button class="bm-act bm-act-secondary">Duplicar</button>' +
+      '<button class="bm-act bm-act-danger">Excluir</button></div>' +
+    '</div></article>';
+}
+
+function render() {
+  document.getElementById('grid').innerHTML = DATA.projects.map(cardHtml).join('');
+}
+
+document.addEventListener('click', (ev) => {
+  const tab = ev.target.closest('.bm-card-tab');
+  if (tab) { state.tab[tab.dataset.project] = tab.dataset.tab; render(); return; }
+  const toggle = ev.target.closest('.bm-toggle');
+  if (toggle) {
+    const key = toggle.dataset.project + ':' + toggle.dataset.toggle;
+    state.collapsed[key] = !state.collapsed[key];
+    render(); return;
+  }
+});
+document.addEventListener('change', (ev) => {
+  const sort = ev.target.closest('[data-sort]');
+  if (sort) { state.sort[sort.dataset.sort] = sort.value; render(); }
+});
+
+render();
+</script>
+</body>
+</html>

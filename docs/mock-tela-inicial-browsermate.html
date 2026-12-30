@@ -1,0 +1,765 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mock — Tela inicial do Cronograma no padrão browserMate</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<style>
+/* ==========================================================================
+   Mock da tela inicial do Cronograma no padrão browserMate.
+   Tokens medidos ao vivo em https://app.browsermate.io/processes (1920x911),
+   em 30/12/2026. Valores anotados como [ref].
+   ========================================================================== */
+:root {
+  --app-bg: #10141d;                 /* [ref] body background-color */
+  --navbar-bg: rgba(5, 8, 14, .98);  /* [ref] */
+  --navbar-border: rgba(47, 137, 252, .12);
+  --rail-bg: #070b14;                /* [ref] */
+  --card-bg: #111c2e;                /* [ref] card do agente */
+  --tabs-bg: #0c1628;                /* [ref] */
+  --meta-bg: rgba(0, 0, 0, .28);     /* [ref] bloco de metadados */
+  --line-05: rgba(255, 255, 255, .05);
+  --line-06: rgba(255, 255, 255, .06);
+  --line-08: rgba(255, 255, 255, .08);
+  --accent: #2f89fc;
+  --accent-light: #5ba3f5;
+  --accent-pale: #6db3f8;
+  --text-primary: #e2ecf8;
+  --text-name: #d4e8fc;
+  --text-desc: #4a6888;
+  --text-meta: #567090;
+  --text-meta-strong: #7090b0;
+  --text-tab: #7090b8;
+  --text-tab-active: #6db3f8;
+  --icon-meta: rgba(91, 163, 245, .45);
+  --rail-icon: #8fb0d0;
+  --rail-icon-active: #93c5fd;
+  --brand-grad: linear-gradient(135deg, #fff 0%, #93c5fd 40%, #c4b5fd 100%);
+  --cta-grad: linear-gradient(135deg, #2f89fc 0%, #7c3aed 60%, #06b6d4 100%);
+  --accent-grad: linear-gradient(90deg, #2f89fc 0%, #7c3aed 55%, #06b6d4 100%);
+  --run-grad: linear-gradient(135deg, #1358b8 0%, #3090ff 100%);
+  --badge-grad: linear-gradient(135deg, rgba(47, 137, 252, .22), rgba(124, 58, 237, .16));
+  --ring-grad: conic-gradient(from 210deg, #2f89fc, #a855f7, #06b6d4, #7c3aed, #2f89fc);
+  --shadow-blue: 0 12px 26px rgba(47, 137, 252, .20);
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  color: var(--text-primary);
+  font-family: Inter, 'Segoe UI', system-ui, sans-serif;
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+  background-color: var(--app-bg);
+  background-image:
+    radial-gradient(ellipse at 15% 25%, rgba(47, 137, 252, .18) 0%, transparent 55%),
+    radial-gradient(ellipse at 85% 75%, rgba(124, 58, 237, .13) 0%, transparent 50%),
+    radial-gradient(ellipse at 50% 50%, rgba(6, 182, 212, .07) 0%, transparent 60%),
+    linear-gradient(rgba(255, 255, 255, .03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, .03) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 40px 40px, 40px 40px;
+  background-attachment: fixed;
+}
+button { font: inherit; color: inherit; }
+svg { width: 100%; height: 100%; display: block; }
+
+/* ============================ Navbar (51 px) ============================ */
+.navbar {
+  position: sticky; top: 0; z-index: 30;
+  display: flex; align-items: center; justify-content: space-between;
+  height: 51px; padding: 0 14px 0 21px;
+  background: var(--navbar-bg);
+  border-bottom: 1px solid var(--navbar-border);
+  box-shadow: 0 1px 32px rgba(0, 0, 0, .7);
+}
+.brand { display: flex; align-items: center; gap: 14px; }
+/* Anel conico animado: o angulo gira, o quadrado nao (como na referencia). */
+@property --ring-angle { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
+.brand-mark {
+  width: 40px; height: 40px; border-radius: 11px; overflow: hidden;
+  background: conic-gradient(from var(--ring-angle), #2f89fc, #a855f7, #06b6d4, #7c3aed, #2f89fc);
+  display: grid; place-items: center;
+  animation: ring-spin 9s linear infinite;
+}
+.brand-mark > span {
+  width: 36px; height: 36px; border-radius: 9px;
+  background: #07090d; display: grid; place-items: center;
+}
+.brand-mark svg { width: 20px; height: 20px; color: var(--accent-pale); }
+@keyframes ring-spin { to { --ring-angle: 360deg; } }
+.brand-name {
+  font-size: 20px; font-weight: 800; letter-spacing: -.4px;
+  background: var(--brand-grad);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.navbar-right { display: flex; align-items: center; gap: 12px; }
+.cta {
+  height: 37px; padding: 0 18px; border: 0; border-radius: 22px;
+  background: var(--cta-grad); color: #fff;
+  font-size: 13px; font-weight: 600; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 8px;
+  box-shadow: 0 0 18px rgba(47, 137, 252, .35);
+  transition: opacity .15s ease;
+}
+.cta:hover { opacity: .91; }
+.cta svg { width: 13px; height: 13px; }
+
+/* ============================== Rail (80 px) ============================= */
+.shell { display: flex; min-height: calc(100vh - 51px); }
+.rail {
+  width: 80px; flex: none;
+  background: var(--rail-bg);
+  border-right: 1px solid var(--line-05);
+  display: flex; flex-direction: column;
+  position: sticky; top: 51px; height: calc(100vh - 51px);
+}
+.rail-top { padding: 4px 8px; }
+.rail-slot { height: 26px; }
+.rail-item {
+  width: 63px; height: 38px; border: 0; border-radius: 10px;
+  background: transparent; color: var(--rail-icon);
+  display: grid; place-items: center; cursor: pointer;
+  position: relative;
+  transition: background .15s ease, color .15s ease;
+}
+.rail-item + .rail-item { margin-top: 2px; }
+.rail-item svg { width: 19px; height: 19px; }
+.rail-item:hover { background: rgba(47, 137, 252, .1); color: var(--rail-icon-active); }
+.rail-item[aria-current='true'] { background: rgba(47, 137, 252, .1); color: var(--rail-icon-active); }
+.rail-sep { height: 29px; display: flex; align-items: center; padding: 0 4px; }
+.rail-sep > span { flex: 1; height: 1px; background: var(--line-06); }
+.avatar {
+  width: 34px; height: 34px; border-radius: 50%;
+  background: var(--badge-grad); border: 1px solid rgba(47, 137, 252, .3);
+  color: #c8ddf0; font-size: 12px; font-weight: 700;
+  display: grid; place-items: center; cursor: pointer;
+}
+
+/* ============================== Conteúdo ================================ */
+.content { flex: 1; min-width: 0; padding: 26px 15px 24px; }
+.content-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  min-height: 37px;
+}
+.page-title {
+  margin: 0; font-size: 24px; font-weight: 800; letter-spacing: -.8px;
+  background: var(--brand-grad);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.head-tools { display: flex; align-items: center; gap: 9px; }
+.search {
+  position: relative; display: flex; align-items: center;
+  width: 210px; height: 32px;
+  border: 1px solid var(--line-06); border-radius: 16px;
+  background: rgba(255, 255, 255, .03);
+  padding: 0 10px 0 30px;
+  transition: border-color .15s ease, background .15s ease;
+}
+.search:focus-within { border-color: rgba(47, 137, 252, .45); background: rgba(47, 137, 252, .06); }
+.search svg { position: absolute; left: 9px; width: 13px; height: 13px; color: var(--text-meta); }
+.search input {
+  width: 100%; border: 0; outline: 0; background: transparent;
+  color: var(--text-primary); font-size: 12px;
+}
+.search input::placeholder { color: var(--text-meta); }
+.pill {
+  height: 32px; padding: 0 14px; border-radius: 20px;
+  border: 1px dashed; background: transparent;
+  font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+  display: inline-flex; align-items: center; gap: 7px; cursor: pointer;
+  transition: background .15s ease, border-color .15s ease, color .15s ease;
+}
+.pill svg { width: 12px; height: 12px; }
+.pill-purple { color: #a78bfa; border-color: rgba(124, 58, 237, .4); background: rgba(124, 58, 237, .06); }
+.pill-purple:hover { background: rgba(124, 58, 237, .14); border-color: rgba(167, 139, 250, .8); color: #c4b5fd; }
+.pill-blue { color: #6a8fae; border-color: rgba(47, 137, 252, .35); background: rgba(47, 137, 252, .06); }
+.pill-blue:hover { background: rgba(47, 137, 252, .14); border-color: rgba(47, 137, 252, .7); color: #90c0e8; }
+.status-pill {
+  height: 37px; padding: 0 12px; border-radius: 20px;
+  background: rgba(255, 255, 255, .04); border: 1px solid rgba(255, 255, 255, .1);
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12px; font-weight: 700; color: #c8ddf0;
+}
+.status-pill svg { width: 12px; height: 12px; color: #8fb8ff; }
+.divider { height: 1px; background: var(--line-05); margin: 12px 0 4px; }
+
+/* =============================== Grade ================================= */
+.grid {
+  display: grid; gap: 15px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+@media (max-width: 1380px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 900px)  { .grid { grid-template-columns: minmax(0, 1fr); } }
+
+.card {
+  position: relative; overflow: hidden;
+  background: var(--card-bg);
+  border: 1px solid var(--line-08);
+  border-radius: var(--radius-card);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, .28);
+  transition: border-color .18s ease, transform .18s ease, box-shadow .18s ease;
+}
+.card:hover {
+  border-color: rgba(47, 137, 252, .3);
+  transform: translateY(-2px);
+  box-shadow: 0 14px 34px rgba(47, 137, 252, .18);
+}
+.card-accent {
+  position: absolute; inset: 0 0 auto; height: 2px; z-index: 2;
+  background: var(--accent-grad); opacity: 0;
+  transition: opacity .18s ease;
+}
+.card:hover .card-accent { opacity: 1; }
+
+/* Abas do card (44 px) */
+.card-tabs {
+  height: 44px; display: grid; grid-template-columns: repeat(3, 1fr);
+  background: var(--tabs-bg); border-bottom: 1px solid var(--line-05);
+}
+.card-tab {
+  border: 0; border-bottom: 2px solid transparent; background: transparent;
+  color: var(--text-tab); font-size: 11.5px; font-weight: 500;
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  cursor: pointer; transition: color .15s ease, background .15s ease;
+}
+.card-tab svg { width: 12px; height: 12px; }
+.card-tab:hover { color: #a0c0e0; background: rgba(255, 255, 255, .02); }
+.card-tab[aria-selected='true'] {
+  color: var(--text-tab-active); border-bottom-color: var(--accent-light);
+  background: rgba(47, 137, 252, .04);
+}
+.card-body { padding: 14px 16px 12px; }
+
+/* Identidade */
+.identity { display: flex; align-items: center; gap: 10px; }
+.identity-icon {
+  width: 36px; height: 36px; flex: none; border-radius: 10px;
+  background: var(--badge-grad); border: 1px solid rgba(47, 137, 252, .3);
+  display: grid; place-items: center; color: var(--accent-pale);
+}
+.identity-icon svg { width: 16px; height: 16px; }
+.identity-text { min-width: 0; }
+.identity-name {
+  margin: 0; font-size: 14px; font-weight: 700; color: var(--text-name);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.identity-sub {
+  margin: 3px 0 0; font-size: 11.5px; color: var(--text-desc);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* Bloco de metadados */
+.meta {
+  margin-top: 10px; padding: 10px 13px; border-radius: 10px;
+  background: var(--meta-bg); border: 1px solid var(--line-06);
+  display: grid; gap: 5px;
+}
+.meta-row { display: flex; align-items: center; gap: 7px; font-size: 11.5px; }
+.meta-row > svg { width: 11px; height: 11px; flex: none; color: var(--icon-meta); }
+.meta-label { font-weight: 600; color: var(--text-meta-strong); flex: none; }
+.meta-value { color: var(--text-meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meta-value.accent { color: var(--accent-pale); }
+.meta-value.warn { color: #f8c471; }
+.meta-value.muted { color: var(--text-desc); }
+
+/* Aba: lista de atividades */
+.list { display: grid; }
+.list-row {
+  display: flex; align-items: center; gap: 9px;
+  padding: 7px 10px; border-bottom: 1px solid rgba(255, 255, 255, .04);
+}
+.list-row:last-child { border-bottom: 0; }
+.dot { width: 8px; height: 8px; border-radius: 3px; flex: none; }
+.list-name {
+  font-size: 11.5px; font-weight: 600; color: #8eb8e0;
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.list-meta { font-size: 10.5px; color: var(--text-desc); flex: none; }
+
+/* Aba: mini gantt */
+.gantt { border-radius: 10px; background: var(--meta-bg); border: 1px solid var(--line-06); padding: 10px 12px 12px; }
+.gantt-scale {
+  display: flex; justify-content: space-between;
+  font-size: 10px; color: var(--text-desc); padding-bottom: 8px;
+  border-bottom: 1px solid var(--line-06); margin-bottom: 8px;
+}
+.gantt-rows { display: grid; gap: 6px; }
+.gantt-row { display: grid; grid-template-columns: 78px 1fr; align-items: center; gap: 8px; }
+.gantt-label {
+  font-size: 10.5px; color: var(--text-meta);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.gantt-track { position: relative; height: 12px; border-radius: 4px; background: rgba(255, 255, 255, .03); }
+.gantt-bar { position: absolute; top: 0; bottom: 0; border-radius: 4px; }
+.gantt-bar .fill { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: rgba(255, 255, 255, .28); }
+
+/* Ações do card */
+.actions { display: flex; justify-content: center; gap: 7px; margin-top: 13px; flex-wrap: wrap; }
+.act {
+  height: 33px; padding: 0 16px; border-radius: 8px;
+  font-size: 12px; font-weight: 600; letter-spacing: .02em;
+  display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+  border: 1px solid transparent; background: transparent;
+  transition: background .15s ease, border-color .15s ease, opacity .15s ease;
+}
+.act svg { width: 12px; height: 12px; }
+.act-primary { background: var(--run-grad); color: #fff; box-shadow: 0 4px 12px rgba(47, 137, 252, .35); }
+.act-primary:hover { opacity: .9; }
+.act-secondary { background: rgba(47, 137, 252, .12); color: var(--accent-pale); border-color: rgba(47, 137, 252, .28); }
+.act-secondary:hover { background: rgba(47, 137, 252, .2); border-color: rgba(47, 137, 252, .5); }
+.act-danger { background: rgba(220, 38, 38, .12); color: #f87171; border-color: rgba(220, 38, 38, .25); }
+.act-danger:hover { background: rgba(220, 38, 38, .22); border-color: rgba(220, 38, 38, .45); }
+.act[disabled] { opacity: .38; cursor: not-allowed; }
+
+/* Estado vazio */
+.empty {
+  grid-column: 1 / -1; margin: 22px 0 0; padding: 28px 34px;
+  border-radius: var(--radius-card);
+  background: rgba(255, 255, 255, .02);
+  border: 1px dashed rgba(47, 137, 252, .2);
+  display: flex; flex-direction: column; align-items: center; text-align: center;
+}
+.empty-icon {
+  width: 52px; height: 52px; border-radius: 14px;
+  background: var(--badge-grad); border: 1px solid rgba(47, 137, 252, .3);
+  display: grid; place-items: center; color: #8fb8ff;
+}
+.empty-icon svg { width: 22px; height: 22px; }
+.empty h3 { margin: 14px 0 0; font-size: 16px; font-weight: 700; color: var(--text-name); }
+.empty p { margin: 6px 0 0; font-size: 11.5px; color: var(--text-meta); max-width: 460px; }
+.empty .actions { margin-top: 18px; }
+
+/* ======================= Painel de notas (validação) ===================== */
+.notes-toggle {
+  position: fixed; right: 16px; bottom: 16px; z-index: 60;
+  height: 34px; padding: 0 14px; border-radius: 17px; cursor: pointer;
+  background: rgba(5, 8, 14, .9); border: 1px solid rgba(47, 137, 252, .3);
+  color: var(--accent-pale); font-size: 12px; font-weight: 600;
+  display: inline-flex; align-items: center; gap: 7px;
+}
+.notes-toggle svg { width: 13px; height: 13px; }
+.notes {
+  position: fixed; top: 0; right: 0; bottom: 0; width: 380px; z-index: 55;
+  background: rgba(6, 9, 16, .97); border-left: 1px solid var(--line-08);
+  padding: 20px 20px 40px; overflow-y: auto;
+  transform: translateX(100%); transition: transform .25s ease;
+}
+.notes.open { transform: none; }
+.notes h2 { margin: 0 0 4px; font-size: 15px; color: var(--text-name); }
+.notes h3 {
+  margin: 22px 0 8px; font-size: 11px; letter-spacing: .09em; text-transform: uppercase;
+  color: var(--accent-pale); font-weight: 700;
+}
+.notes p, .notes li { font-size: 12px; color: var(--text-meta); line-height: 1.6; }
+.notes ul { margin: 0; padding-left: 16px; }
+.notes table { width: 100%; border-collapse: collapse; font-size: 11px; }
+.notes th, .notes td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line-05); vertical-align: top; }
+.notes th { color: var(--text-meta-strong); font-weight: 600; }
+.notes td { color: var(--text-meta); }
+.notes .k { color: var(--accent-pale); }
+.notes .del { color: #f87171; }
+</style>
+</head>
+<body>
+
+<header class="navbar">
+  <div class="brand">
+    <div class="brand-mark"><span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M8 6h10"/><path d="M6 12h9"/><path d="M11 18h7"/>
+      </svg>
+    </span></div>
+    <span class="brand-name">Cronograma</span>
+  </div>
+  <div class="navbar-right">
+    <div class="avatar" title="dpestilli — menu do usuário">DP</div>
+  </div>
+</header>
+
+<div class="shell">
+  <nav class="rail" aria-label="Navegação principal">
+    <div class="rail-top">
+      <div class="rail-slot"></div>
+      <button class="rail-item" data-view="projects" aria-current="true" title="Cronogramas">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M8 6h10"/><path d="M6 12h9"/><path d="M11 18h7"/>
+        </svg>
+      </button>
+      <button class="rail-item" data-view="compositions" title="Composições">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12.8 2.2a2 2 0 0 0-1.6 0L2.6 6.1a1 1 0 0 0 0 1.8l8.6 3.9a2 2 0 0 0 1.6 0l8.6-3.9a1 1 0 0 0 0-1.8Z"/>
+          <path d="m22 17.7-9.2 4.1a2 2 0 0 1-1.6 0L2 17.7"/><path d="m22 12.7-9.2 4.1a2 2 0 0 1-1.6 0L2 12.7"/>
+        </svg>
+      </button>
+      <button class="rail-item" data-view="shared" title="Compartilhados comigo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>
+          <path d="M22 21v-2a4 4 0 0 0-3-3.9"/><path d="M16 3.1a4 4 0 0 1 0 7.8"/>
+        </svg>
+      </button>
+      <div class="rail-sep"><span></span></div>
+      <button class="rail-item" data-action="new" title="Novo cronograma">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M5 12h14"/><path d="M12 5v14"/>
+        </svg>
+      </button>
+      <button class="rail-item" data-action="composition" title="Nova composição">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M10 20a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2Z"/>
+          <path d="M16 18a2 2 0 0 0 2 2H8a2 2 0 0 1-2-2V8"/>
+        </svg>
+      </button>
+    </div>
+  </nav>
+
+  <main class="content">
+    <div class="content-head">
+      <h1 class="page-title" id="pageTitle">Meus Cronogramas</h1>
+    </div>
+    <div class="divider"></div>
+    <div class="grid" id="grid"></div>
+  </main>
+</div>
+
+<button class="notes-toggle" id="notesToggle" aria-expanded="false">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>
+  </svg>
+  Notas da proposta
+</button>
+
+<aside class="notes" id="notes">
+  <h2>Notas da proposta</h2>
+  <p>Mock de validação da tela inicial no padrão browserMate. Tokens medidos ao vivo em app.browsermate.io/processes (30/12/2026, 1920&times;911).</p>
+
+  <h3>Mapa browserMate &rarr; Cronograma</h3>
+  <table>
+    <tr><th>browserMate</th><th>Cronograma</th></tr>
+    <tr><td>Navbar 51 px + anel + nome em gradiente</td><td>Igual; anel cônico animado + wordmark “Cronograma”</td></tr>
+    <tr><td>Botão redondo "?"</td><td>(removido — ver "Fora do escopo")</td></tr>
+    <tr><td>CTA "Criar Novo Agente" (gradiente)</td><td>(removido — a criação mora no rail)</td></tr>
+    <tr><td>Busca e contador do cabeçalho</td><td>(removidos — o cabeçalho ficou só com o título)</td></tr>
+    <tr><td>Avatar no rodapé do rail</td><td>Avatar na navbar, à direita</td></tr>
+    <tr><td>CTA “Criar Novo Agente”</td><td>CTA “Novo cronograma”</td></tr>
+    <tr><td>Rail 80 px</td><td>Cronogramas / Composições / Compartilhados / Novo</td></tr>
+    <tr><td>Título “Meus Agentes de Processo”</td><td>“Meus Cronogramas”</td></tr>
+    <tr><td>Pílula tracejada roxa “IMPORTAR”</td><td>“NOVA COMPOSIÇÃO”</td></tr>
+    <tr><td>Pílula tracejada azul "NOVA PASTA"</td><td>(removida — ver "Fora do escopo")</td></tr>
+    <tr><td>Pílula de status</td><td>Contagem de itens da vista</td></tr>
+    <tr><td>Card: Profile / Action Flow / Release Timeline</td><td>Perfil / Atividades / Linha do tempo</td></tr>
+    <tr><td>RUN / EDIT / DEL</td><td>ABRIR / COMPARTILHAR / DUPLICAR / EXCLUIR</td></tr>
+  </table>
+
+  <h3>Orçamento de texto</h3>
+  <ul>
+    <li><span class="del">Antes:</span> 1 título + 1 parágrafo de 31 palavras + 9 blocos título/descrição + 6 frases de estado vazio + 2 linhas por card.</li>
+    <li><span class="k">Depois:</span> 1 título + rótulos curtos. Nenhum parágrafo corrido na tela.</li>
+    <li>Descrição do cronograma saiu do card; voltou como <em>tooltip</em> no nome.</li>
+    <li>Seções “Meus / Compartilhados / Demais” viraram filtro no rail + selo de permissão no card.</li>
+    <li>“Composições” deixou de ser uma seção própria: é outro tipo de card, na mesma grade.</li>
+  </ul>
+
+  <h3>O que continua igual</h3>
+  <ul>
+    <li>Ações: abrir, duplicar, compartilhar, excluir.</li>
+    <li>Permissões por papel: Dono, Editor, Visualização.</li>
+    <li>Busca por nome, descrição ou proprietário.</li>
+    <li>Tema escuro do app (o quadro Gantt não muda).</li>
+  </ul>
+
+  <h3>Fora do escopo</h3>
+  <ul>
+    <li><span class="del">"IMPORTAR" saiu do cabeçalho.</span> Importar um cronograma exige um contrato de formato novo (quais campos, como mapear para <span class="k">projects</span>/<span class="k">tasks</span>/<span class="k">dependencies</span>, como tratar IDs, cores e hierarquia) — uma funcionalidade à parte, não uma ação de tela.</li>
+    <li>A faixa de arrastar e a faixa de 4 ícones do card do browserMate também não entram: seriam decoração sem função.</li>
+    <li><span class="del">Os botões de ajuda saíram</span> — o redondo "?" da navbar e o item "Ajuda" do rail. Não há seção de ajuda/atalhos no plano, então seriam botões sem destino.</li>
+  </ul>
+
+  <h3>Como validar</h3>
+  <ul>
+    <li>Clique nas abas de cada card (Perfil / Atividades / Linha do tempo).</li>
+    <li>Use o rail à esquerda para trocar de vista.</li>
+    <li>Digite na busca para filtrar a grade.</li>
+    <li>Passe o mouse nos cards para ver o acento superior e a elevação.</li>
+  </ul>
+</aside>
+
+<script>
+/* ============================ Dados de exemplo ============================ */
+const ICON = {
+  gantt: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h10"/><path d="M6 12h9"/><path d="M11 18h7"/></svg>',
+  layers: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.8 2.2a2 2 0 0 0-1.6 0L2.6 6.1a1 1 0 0 0 0 1.8l8.6 3.9a2 2 0 0 0 1.6 0l8.6-3.9a1 1 0 0 0 0-1.8Z"/><path d="m22 17.7-9.2 4.1a2 2 0 0 1-1.6 0L2 17.7"/><path d="m22 12.7-9.2 4.1a2 2 0 0 1-1.6 0L2 12.7"/></svg>',
+  info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>',
+  list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></svg>',
+  flow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="6" r="3"/><circle cx="19" cy="12" r="3"/><circle cx="5" cy="18" r="3"/><path d="M7.7 7.3 16 11"/><path d="m7.7 16.7 8.3-3.7"/></svg>',
+  history: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>',
+  hash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h16"/><path d="M4 15h16"/><path d="M10 3 8 21"/><path d="m16 3-2 18"/></svg>',
+  calendar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></svg>',
+  user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>',
+  lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="11" x="4" y="11" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
+  play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 3.5v17l14-8.5Z"/></svg>',
+  pencil: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
+  copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
+  share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="m16 6-4-4-4 4"/><path d="M12 2v13"/></svg>',
+  folder: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9L9.9 3.9A2 2 0 0 0 8 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>',
+  eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.1 12.3a1 1 0 0 1 0-.7 10.8 10.8 0 0 1 19.8 0 1 1 0 0 1 0 .7 10.8 10.8 0 0 1-19.8 0"/><circle cx="12" cy="12" r="3"/></svg>'
+};
+
+const PROJECTS = [
+  {
+    kind: 'project', id: '8f2c1a9e-4b7d-4f21-9c0a-2d8e5b3f7a11', name: 'MLE', role: 'owner',
+    owner: 'dpestilli', created: '12/12/2026', updated: '24/12/2026', tasks: 24, period: '05/01 → 28/03',
+    description: 'Plano de implantação do novo sistema MLE, com rollout por门店 e treinamentos.',
+    activities: [
+      { name: 'Levantamento de requisitos', meta: '05/01 → 20/01', color: '#4a9fd4', progress: 100 },
+      { name: 'Desenho da arquitetura', meta: '22/01 → 12/02', color: '#6c8fd8', progress: 100 },
+      { name: 'Migração de dados', meta: '15/02 → 28/02', color: '#7c6fd0', progress: 62 },
+      { name: 'Treinamento das equipes', meta: '05/03 → 19/03', color: '#c07c4a', progress: 0 },
+      { name: 'Go-live e acompanhamento', meta: '22/03 → 28/03', color: '#4ac08a', progress: 0 }
+    ]
+  },
+  {
+    kind: 'project', id: '3ab9d7c1-2e8f-4a63-b5d1-7c9e2f4a6b30', name: 'PROJECT MANAGEMENT', role: 'owner',
+    owner: 'dpestilli', created: '05/12/2026', updated: '22/12/2026', tasks: 38, period: '12/01 → 30/04',
+    description: 'Projeto de exemplo criado a partir do desenho de referência.',
+    activities: [
+      { name: 'Escopo e premissas', meta: '12/01 → 30/01', color: '#4a9fd4', progress: 100 },
+      { name: 'Cronograma preliminar', meta: '02/02 → 27/02', color: '#6c8fd8', progress: 80 },
+      { name: 'Alocação de equipe', meta: '05/03 → 26/03', color: '#7c6fd0', progress: 20 },
+      { name: 'Revisão de marcos', meta: '01/04 → 30/04', color: '#c07c4a', progress: 0 }
+    ]
+  },
+  {
+    kind: 'project', id: 'c41e8b72-5f60-4d1e-9b83-2a5c6e8f4d17', name: 'Renajud Restrição', role: 'owner',
+    owner: 'dpestilli', created: '18/11/2026', updated: '22/12/2026', tasks: 12, period: '09/02 → 17/03',
+    description: 'Robô que executa pesquisas, bloqueios e desbloqueios na API do cinco.',
+    activities: [
+      { name: 'Levantamento de regras', meta: '09/02 → 20/02', color: '#4a9fd4', progress: 100 },
+      { name: 'Regras de bloqueio', meta: '23/02 → 06/03', color: '#7c6fd0', progress: 45 },
+      { name: 'Homologação', meta: '09/03 → 17/03', color: '#4ac08a', progress: 0 }
+    ]
+  },
+  {
+    kind: 'project', id: 'f9023ba5-6d31-4e77-8a0f-5c1b7d3e9a64', name: 'Implantação ERP', role: 'editor',
+    owner: 'Ana Ribeiro', created: '02/10/2026', updated: '28/12/2026', tasks: 46, period: '05/02 → 30/05',
+    description: 'Implantação do ERP nos sites do Sudeste.',
+    activities: [
+      { name: 'Diagnóstico de processos', meta: '05/02 → 27/02', color: '#4a9fd4', progress: 100 },
+      { name: 'Parametrização', meta: '02/03 → 31/03', color: '#6c8fd8', progress: 70 },
+      { name: 'Carga inicial', meta: '01/04 → 22/04', color: '#7c6fd0', progress: 0 },
+      { name: 'Treinamento', meta: '23/04 → 20/05', color: '#c07c4a', progress: 0 }
+    ]
+  },
+  {
+    kind: 'project', id: '6d4e1f83-9a52-4c0b-92d4-8b7e3f5a1c28', name: 'Auditoria de Contratos', role: 'viewer',
+    owner: 'Carlos Menezes', created: '14/09/2026', updated: '11/12/2026', tasks: 9, period: '03/03 → 21/04',
+    description: 'Revisão anual dos contratos de fornecedores.',
+    activities: [
+      { name: 'Coleta de contratos', meta: '03/03 → 28/03', color: '#4a9fd4', progress: 90 },
+      { name: 'Análise de desvios', meta: '01/04 → 21/04', color: '#c07c4a', progress: 0 }
+    ]
+  }
+];
+
+const COMPOSITIONS = [
+  {
+    kind: 'composition', id: 'b7310ce4-5f28-4a19-9d33-71e6c2b04f95', name: 'Linha do tempo corporativa', role: 'owner',
+    owner: 'dpestilli', created: '02/12/2026', updated: '23/12/2026', tasks: 3, period: '05/01 → 30/04',
+    description: 'Combina MLE, PROJECT MANAGEMENT e Renajud Restrição na mesma linha do tempo.',
+    activities: [
+      { name: 'MLE', meta: '05/01 → 28/03', color: '#4a9fd4', progress: 58 },
+      { name: 'PROJECT MANAGEMENT', meta: '12/01 → 30/04', color: '#6c8fd8', progress: 41 },
+      { name: 'Renajud Restrição', meta: '09/02 → 17/03', color: '#7c6fd0', progress: 48 }
+    ]
+  },
+  {
+    kind: 'composition', id: '2ea8d4b6-3f07-4c95-8d61-90b5e7a2c3d4', name: 'Obras 2027', role: 'owner',
+    owner: 'dpestilli', created: '15/11/2026', updated: '09/12/2026', tasks: 2, period: '10/01 → 18/06',
+    description: 'Consolida os cronogramas das obras do ano.',
+    activities: [
+      { name: 'Obra Norte', meta: '10/01 → 28/04', color: '#4ac08a', progress: 72 },
+      { name: 'Obra Sul', meta: '02/02 → 18/06', color: '#c07c4a', progress: 33 }
+    ]
+  }
+];
+
+const ROLE_LABEL = { owner: 'Dono', editor: 'Editor', viewer: 'Visualização' };
+const VIEWS = {
+  projects: { title: 'Meus Cronogramas', data: PROJECTS },
+  compositions: { title: 'Composições', data: COMPOSITIONS },
+  shared: { title: 'Compartilhados comigo', data: PROJECTS.filter(p => p.role !== 'owner') }
+};
+
+let currentView = 'projects';
+
+function matches(item) {
+  return true;
+}
+
+function metaRows(item) {
+  if (item.kind === 'composition') {
+    return [
+      { icon: ICON.hash, label: 'ID', value: item.id.slice(0, 8) },
+      { icon: ICON.calendar, label: 'Criado', value: item.created },
+      { icon: ICON.user, label: 'Responsável', value: item.owner },
+      { icon: ICON.layers, label: 'Cronogramas', value: item.tasks + ' na composição' },
+      { icon: ICON.lock, label: 'Permissão', value: ROLE_LABEL[item.role], cls: 'accent' }
+    ];
+  }
+  return [
+    { icon: ICON.hash, label: 'ID', value: item.id.slice(0, 8) },
+    { icon: ICON.calendar, label: 'Criado', value: item.created },
+    { icon: ICON.user, label: 'Responsável', value: item.owner },
+    { icon: ICON.list, label: 'Atividades', value: String(item.tasks) },
+    { icon: ICON.lock, label: 'Permissão', value: ROLE_LABEL[item.role], cls: item.role === 'owner' ? 'accent' : 'warn' }
+  ];
+}
+
+function activityTab(item) {
+  if (item.kind === 'composition') {
+    return '<div class="meta"><div class="meta-row"><' + 'svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></' + 'svg><span class="meta-label">Cronogramas</span><span class="meta-value">' + item.tasks + '</span></div></div>' +
+      '<div class="list">' + item.activities.map(a =>
+        '<div class="list-row"><span class="dot" style="background:' + a.color + '"></span>' +
+        '<span class="list-name">' + a.name + '</span><span class="list-meta">' + a.meta + '</span></div>').join('') + '</div>';
+  }
+  return '<div class="list">' + item.activities.map(a =>
+    '<div class="list-row"><span class="dot" style="background:' + a.color + '"></span>' +
+    '<span class="list-name">' + a.name + '</span>' +
+    '<span class="list-meta">' + a.meta + '</span>' +
+    '<span class="list-meta">' + a.progress + '%</span></div>').join('') + '</div>';
+}
+
+const MONTHS = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+function dayNum(ddmm) {
+  const parts = ddmm.split('/').map(Number);
+  return (parts[1] - 1) * 30 + parts[0];
+}
+/* A barra usa a data real da atividade dentro do periodo do item:
+   a posicao nao e decorativa, e o mesmo calculo do quadro principal. */
+function timelineTab(item) {
+  const [ps, pe] = item.period.split('→').map(x => x.trim());
+  const p0 = dayNum(ps), p1 = dayNum(pe);
+  const span = Math.max(1, p1 - p0);
+  const rows = item.activities.map(a => {
+    const [as, ae] = a.meta.split('→').map(x => x.trim());
+    const left = Math.max(0, Math.min(98, (dayNum(as) - p0) / span * 100));
+    const right = Math.max(left + 3, Math.min(100, (dayNum(ae) - p0) / span * 100));
+    const width = right - left;
+    return '<div class="gantt-row"><span class="gantt-label" title="' + a.name + '">' + a.name + '</span>' +
+      '<span class="gantt-track"><span class="gantt-bar" style="left:' + left.toFixed(2) + '%;width:' + width.toFixed(2) + '%;background:' + a.color + '">' +
+      '<span class="fill" style="width:' + a.progress + '%"></span></span></span></div>';
+  }).join('');
+  const m0 = Number(ps.split('/')[1]) - 1;
+  const m1 = Number(pe.split('/')[1]);
+  const scale = MONTHS.slice(m0, Math.max(m1, m0 + 1)).map(m => '<span>' + m + '</span>').join('');
+  return '<div class="gantt"><div class="gantt-scale">' + scale + '</div>' +
+    '<div class="gantt-rows">' + rows + '</div></div>';
+}
+
+function profileTab(item) {
+  const rows = metaRows(item).map(r =>
+    '<div class="meta-row">' + r.icon + '<span class="meta-label">' + r.label + '</span>' +
+    '<span class="meta-value ' + (r.cls || '') + '">' + r.value + '</span></div>').join('');
+  return '<div class="meta">' + rows + '</div>';
+}
+
+function actionsHtml(item) {
+  const isOwner = item.role === 'owner';
+  const canEdit = item.role !== 'viewer';
+  return '<div class="actions">' +
+    '<button class="act act-primary">' + ICON.play + 'ABRIR</button>' +
+    '<button class="act act-secondary"' + (isOwner ? '' : ' disabled') + '>' + ICON.share + 'COMPARTILHAR</button>' +
+    '<button class="act act-secondary">' + ICON.copy + 'DUPLICAR</button>' +
+    '<button class="act act-danger"' + (isOwner ? '' : ' disabled') + '>' + ICON.trash + 'EXCLUIR</button>' +
+    '</div>';
+}
+
+function cardHtml(item) {
+  const isComp = item.kind === 'composition';
+  const tabs = isComp
+    ? [['profile', 'Perfil', ICON.info], ['members', 'Cronogramas', ICON.layers], ['timeline', 'Linha do tempo', ICON.history]]
+    : [['profile', 'Perfil', ICON.info], ['activities', 'Atividades', ICON.flow], ['timeline', 'Linha do tempo', ICON.history]];
+  const tabButtons = tabs.map((t, i) =>
+    '<button class="card-tab" role="tab" data-card="' + item.id + '" data-tab="' + t[0] + '" aria-selected="' + (i === 0) + '">' + t[2] + t[1] + '</button>').join('');
+  const panels = {
+    profile: profileTab(item),
+    activities: activityTab(item),
+    members: activityTab(item),
+    timeline: timelineTab(item)
+  };
+  const panelKeys = Object.keys(panels);
+  const panelHtml = panelKeys.map(k =>
+    '<div class="card-panel" data-card="' + item.id + '" data-panel="' + k + '"' + (k === 'profile' ? '' : ' hidden') + '>' + panels[k] + '</div>').join('');
+
+  const subtitle = isComp
+    ? item.tasks + ' cronogramas · ' + item.period
+    : item.tasks + ' atividades · ' + item.period;
+
+  return '<article class="card" data-name="' + item.name.toLowerCase() + '">' +
+    '<div class="card-accent"></div>' +
+    '<div class="card-tabs" role="tablist">' + tabButtons + '</div>' +
+    '<div class="card-body">' +
+      '<div class="identity">' +
+        '<div class="identity-icon">' + (isComp ? ICON.layers : ICON.gantt) + '</div>' +
+        '<div class="identity-text">' +
+          '<h2 class="identity-name" title="' + (item.description || item.name) + '">' + item.name + '</h2>' +
+          '<p class="identity-sub">' + subtitle + '</p>' +
+        '</div>' +
+      '</div>' +
+      panelHtml +
+      actionsHtml(item) +
+    '</div>' +
+  '</article>';
+}
+
+function render() {
+  const view = VIEWS[currentView];
+  document.getElementById('pageTitle').textContent = view.title;
+  const items = view.data.filter(matches);
+  const grid = document.getElementById('grid');
+  if (items.length === 0) {
+    grid.innerHTML = '<div class="empty"><div class="empty-icon">' + ICON.folder + '</div>' +
+      '<h3>Nenhum item encontrado</h3><p>Ajuste a busca ou crie um novo item para começar.</p>' +
+      '<div class="actions"><button class="cta">' + ICON.gantt + 'Novo cronograma</button></div></div>';
+    return;
+  }
+  grid.innerHTML = items.map(cardHtml).join('');
+}
+
+/* Abas: alterna o painel visível de cada card. */
+document.addEventListener('click', (ev) => {
+  const tab = ev.target.closest('.card-tab');
+  if (tab) {
+    const cardId = tab.getAttribute('data-card');
+    const key = tab.getAttribute('data-tab');
+    document.querySelectorAll('.card-tab[data-card="' + cardId + '"]').forEach(b => b.setAttribute('aria-selected', String(b === tab)));
+    document.querySelectorAll('.card-panel[data-card="' + cardId + '"]').forEach(p => {
+      p.hidden = p.getAttribute('data-panel') !== key;
+    });
+    return;
+  }
+  const railItem = ev.target.closest('.rail-item');
+  if (railItem && railItem.dataset.view) {
+    currentView = railItem.dataset.view;
+    document.querySelectorAll('.rail-item').forEach(b => b.removeAttribute('aria-current'));
+    railItem.setAttribute('aria-current', 'true');
+    render();
+  }
+});
+
+
+
+const notes = document.getElementById('notes');
+const notesToggle = document.getElementById('notesToggle');
+notesToggle.addEventListener('click', () => {
+  const open = notes.classList.toggle('open');
+  notesToggle.setAttribute('aria-expanded', String(open));
+});
+
+render();
+</script>
+</body>
+</html>
