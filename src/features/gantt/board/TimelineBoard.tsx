@@ -31,8 +31,9 @@ import {
   rowsInWindow,
   softTintColor,
   timelineCamera,
-  weekWindowForBlock,
+  weekWindowForColumn,
   xInCamera,
+  xInCameraRaw,
 } from '@/domain/timeline'
 import type { ChainRole } from '@/domain/dependencies'
 import {
@@ -282,6 +283,10 @@ interface RowBox {
   id: string
   x: number
   width: number
+  /** O começo da barra sem o recorte da janela (a âncora das etiquetas). */
+  rawX: number
+  /** A largura da barra sem o recorte da janela. */
+  rawWidth: number
   y: number
   height: number
   /** A opacidade da linha (as que saem de cena se apagam). */
@@ -295,6 +300,15 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
+/**
+ * A largura mínima para o rótulo da semana caber na coluna.
+ *
+ * A primeira e a última semana do mês podem ter um ou dois dias: a coluna
+ * fica estreita demais para o rótulo, e a dica (com as datas) continua
+ * dizendo qual é a semana.
+ */
+const WEEK_LABEL_MIN_WIDTH = 20
+
 /** A suavização da animação: entra e sai sem pressa. */
 function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
@@ -302,7 +316,8 @@ function easeInOutCubic(t: number): number {
 
 /**
  * Quadro do cronograma: coluna de atividades à esquerda e linha do tempo à
- * direita, no formato do desenho de referência (meses com W1..W4, linha da
+ * direita, no formato do desenho de referência (meses com as semanas de
+ * calendário que os atravessam, linha da
  * tarefa atravessando a faixa e as subtarefas abaixo, mais claras).
  */
 export function TimelineBoard(props: TimelineBoardProps) {
@@ -586,10 +601,17 @@ export function TimelineBoard(props: TimelineBoardProps) {
       const x = start ? xInCamera(scale, camera, start) : 0
       const endX =
         start && end ? xInCamera(scale, camera, dateFromDayIndex(dayIndex(end) + 1)) : x
+      // A barra sem o recorte da janela: as etiquetas de setor são ancoradas
+      // nela, para que apontem para a mesma data em qualquer visão.
+      const rawX = start ? xInCameraRaw(scale, camera, start) : 0
+      const rawEndX =
+        start && end ? xInCameraRaw(scale, camera, dateFromDayIndex(dayIndex(end) + 1)) : rawX
       list.push({
         id: row.id,
         x,
         width: Math.max(0, endX - x),
+        rawX,
+        rawWidth: Math.max(0, rawEndX - rawX),
         y: item.y,
         height: item.height,
         opacity: item.opacity,
@@ -685,10 +707,10 @@ export function TimelineBoard(props: TimelineBoardProps) {
         closeWindow()
         return
       }
-      if (slot.kind === 'week' && slot.monthKey && slot.blockIndex !== undefined) {
+      if (slot.kind === 'week' && slot.monthKey && slot.weekIndex !== undefined) {
         const month = scale.months.find((item) => item.key === slot.monthKey)
         if (!month) return
-        openWindow(weekWindowForBlock(month, slot.blockIndex))
+        openWindow(weekWindowForColumn(month, slot.weekIndex))
       }
     },
     [closeWindow, currentWindow.level, openWindow, scale.months, transition],
@@ -1118,6 +1140,11 @@ export function TimelineBoard(props: TimelineBoardProps) {
                               event.stopPropagation()
                               props.onToggleCollapse(row.id)
                             }}
+                            onDoubleClick={(event) => {
+                              // O botão de recolher não abre a folha de caderno:
+                              // ele é o gesto de expandir, não o de abrir.
+                              event.stopPropagation()
+                            }}
                           >
                             {collapsedIds.has(row.id) ? (
                               <ChevronRight aria-hidden="true" />
@@ -1227,7 +1254,7 @@ export function TimelineBoard(props: TimelineBoardProps) {
                     disabled={Boolean(transition) || slot.kind === 'day'}
                     onClick={() => handleSlotClick(slot)}
                   >
-                    {slot.label}
+                    {slot.kind === 'week' && slot.width < WEEK_LABEL_MIN_WIDTH ? '' : slot.label}
                   </button>
                 ),
               )}
@@ -1474,7 +1501,7 @@ export function TimelineBoard(props: TimelineBoardProps) {
                         <SectorChips
                           labels={row.labels}
                           color={barColor}
-                          centerX={box.x + barWidth / 2}
+                          centerX={box.rawX + box.rawWidth / 2}
                           bottom={barY - 3}
                           top={box.y + 1}
                           minX={scrollPos.left}

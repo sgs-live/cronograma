@@ -600,3 +600,45 @@ Registro cronológico das decisões, entregas, commits, migrações e verificaç
 **Correção:** acionar **Mostrar todas** agora abre também todas as subtarefas: quem quer ver todas as linhas de dependência precisa das atividades à vista, e é o que o botão promete. O botão continua valendo — desligá-lo não mexe no estado de abertura.
 
 **Verificação:** `npm run check` passa. No navegador, com um cronograma de dois grupos e dez vínculos entre as subtarefas: fechado, as dez linhas se amontoam nas duas linhas de agrupamento (o novelo); acionando "Mostrar todas", as subtarefas abrem e as dez linhas se espalham entre as linhas certas, uma por vínculo.
+
+## Fase 22 — A folha de caderno abre na composição
+
+**Pedido do usuário:** no contexto Composições, dois cliques sobre o chip ou sobre a tarefa/subtarefa na coluna de atividades devem abrir o modal folha de caderno.
+
+**Causa:** o quadro já sabe abrir a folha (dois cliques no chip e na linha da coluna de atividades), mas a composição ligava `onOpenDetails` para uma função vazia — a folha nunca abria. E, mesmo abrindo, a folha da composição tem de ser a da atividade de **origem**: o id da linha da composição é prefixado pelo cronograma (para que as atividades de cronogramas diferentes convivam sem colidir), e as anotações moram no cronograma de origem.
+
+**Entregas:**
+- **Composição** (`CompositionPage.tsx`): `onOpenDetails` abre a folha da atividade de origem, com o progresso e o período efetivos do próprio cronograma (e não os da linha prefixada). O agrupamento (o cronograma) não tem folha, e o duplo clique nele não abre nada. A folha na composição é somente leitura: a anotação é do cronograma de origem, e editar uma composição nunca concede edição sobre os cronogramas de origem.
+- **Domínio** (`compositionDataset.ts`): `compositionSourceTasks` devolve a atividade de origem por trás do id prefixado da composição.
+- **Quadro** (`TimelineBoard.tsx`): o duplo clique no botão de recolher/expandir não abre a folha — o gesto ali é o de expandir, não o de abrir.
+
+**Verificação:** `npm run check` passa (lint + build + 61 grupos de teste de domínio, com o caso da composição cobrindo o mapa da atividade de origem). No navegador, na composição real MLE e Renajud Restrição: dois cliques no chip da Homologação abrem a folha com início 07/12/2026, fim 18/01/2027 e setor SGS, STI 1, SPI — as datas e o setor do cronograma de origem; dois cliques no nome da Infraestrutura na coluna abrem a folha com início 07/01/2027 e fim 15/01/2027 (as datas reais, e não as da coluna); as anotações são carregadas da atividade de origem e o campo de anotação fica desabilitado, porque a composição só lê; dois cliques no agrupamento MLE não abrem nada.
+
+## Fase 21 — A composição passa a mostrar as datas reais
+
+**Problema levantado pelo usuário:** a correção da semana de calendário (Fase 20) foi aplicada aos cronogramas, mas na composição as barras continuavam em outro lugar. Comparando o cronograma MLE (jan/2027) com a composição MLE + Renajud Restrição, a mesma atividade aparecia em datas diferentes: a Infraestrutura, de 07→15/01 no cronograma, aparecia de 03→16/01 na composição; a Estrutura Operacional, de 18→26/01, aparecia de 17→30/01.
+
+**Causa:** a composição nunca mostrava os períodos reais. Desde as primeiras fases da composição, `buildCompositionDataset` **encaixava** cada período nas fronteiras da semana (`startOfTimelineWeek`/`endOfTimelineWeek`), para as barras de todos os cronogramas caírem nas mesmas divisórias e a comparação ser lida semana a semana. Com a Fase 20, o encaixe passou a ser o da semana de calendário — as barras da composição passaram a bater exatamente com as bordas das colunas, mas os períodos continuavam esticados: uma atividade de 07 a 15/01 virava 03 a 16/01. A grade de semana já está desenhada como coluna, então o esticamento não era mais necessário para alinhar a comparação, e só escondia o deslocamento real entre os cronogramas.
+
+**Decisão do usuário:** as barras da composição passam a mostrar as datas reais, como no cronograma.
+
+**Entregas:**
+- **Composição** (`compositionDataset.ts`): as atividades e os agrupamentos mantêm os próprios períodos; o encaixe na semana saiu.
+- **Domínio** (`src/domain/timeline.ts`): `startOfTimelineWeek` e `endOfTimelineWeek` saíram — não há mais nenhum código que estica período para a grade de semana.
+
+**Verificação:** `npm run check` passa (lint + build + 61 grupos de teste de domínio, com o caso da composição ajustado: os períodos do dataset são os do cronograma). No navegador (composição montada numa página temporária, com o MLE aberto e o Renajud fechado, os dados de janeiro/2027 do usuário): a Infraestrutura aparece de 07 a 15/01, a Estrutura Operacional de 18 a 26/01 e a Capacitação de 18 a 31/01 — as mesmas datas do cronograma; clicar na coluna de 03/01 a 09/01 abre a semana de 03/01 a 09/01 com a Infraestrutura a partir do dia 07. A página temporária foi removida depois.
+
+## Fase 20 — A coluna da semana passa a ser a semana de calendário
+
+**Problema levantado pelo usuário:** na visão por mês (e na de todos os meses), a coluna W1..W4 e a semana que se abre ao clicar nela não eram a mesma coisa. O mês era dividido em **quatro fatias iguais**, mas o clique abria a **semana de calendário (domingo a sábado) que contém o primeiro dia da fatia**. Em janeiro de 2027, a coluna W1 cobria os dias 1 a 8 e abria a semana de 27/12 a 02/01: os dias 3 a 8 ficavam de fora, e uma atividade que começava no dia 07 aparecia desenhada dentro de W1 e sumia ao clicar nela. Os dias 10 a 16 e o dia 31 de janeiro não eram alcançáveis por nenhum clique nas colunas do mês (o mesmo em dez/2026 e em fev/2027).
+
+**Causa:** duas definições de semana convivendo no mesmo código. A coluna vinha de `monthBlockEdges` (o mês em quatro partes), enquanto o clique vinha de `weekWindowForBlock` (a semana de calendário que contém o primeiro dia do bloco). Além disso, a coluna era **desenhada** como um quarto exato da largura do mês, enquanto os blocos eram definidos por dias — a divisória de janeiro caía no dia 7,75 e a de um mês de 30 dias no dia 22,5: o dia 8 (que o código dizia ser W1) invadia visualmente W2. E as etiquetas de setor eram centralizadas sobre a barra **já recortada** pela janela, então a mesma etiqueta apontava para dias diferentes conforme a visão.
+
+**Decisão do usuário:** a coluna da semana passa a ser a **semana de calendário** (domingo a sábado), e clicar nela abre exatamente os sete dias dessa semana.
+
+**Entregas:**
+- **Domínio** (`src/domain/timeline.ts`): `calendarWeeksOfMonth` (as semanas que atravessam o mês, com a parte que cabe dentro dele), `weekWindowForColumn` (a janela que a coluna abre) e `xInCameraRaw` (a posição sem o recorte). `monthBlockEdges`, `monthBlockIndex`, `monthBlockRange` e `weekDividers` saíram: os quatro blocos do mês e as divisórias em fração da largura não existem mais. `startOfTimelineWeek` e `endOfTimelineWeek` (o encaixe das barras na composição) passam a ser o domingo e o sábado da semana de calendário.
+- **Quadro** (`TimelineBoard.tsx`): o clique na coluna abre a semana dela; a etiqueta de setor é ancorada no centro da barra inteira (`xInCameraRaw`), e não no pedaço visível; a coluna estreita demais para o rótulo (a primeira e a última do mês podem ter um ou dois dias) mostra só a dica, com as datas.
+- **Composição** (`compositionDataset.ts`): as barras continuam encaixadas na grade de semana, agora na semana de calendário — a mesma que o cronograma usa.
+
+**Verificação:** `npm run check` passa (lint + build + 61 grupos de teste de domínio, com casos novos para a cobertura do mês — todo dia cai em exatamente uma semana e as semanas são encadeadas —, para a divisória da coluna caindo no dia exato e para a etiqueta fora do recorte). No navegador (quadro montado numa página temporária, com janeiro de 2027): a visão de todos os meses mostra dezembro com 5 colunas, janeiro com 6 (a primeira com os dias 1 e 2, a última só o dia 31), fevereiro com 5 e março com 5; a atividade que começa no dia 07 fica dentro da coluna de 03/01 a 09/01; clicar nessa coluna abre a semana de 03/01 a 09/01, com a atividade aparecendo a partir do dia 07; a coluna estreita de 31/01 abre a semana de 31/01 a 06/02, que atravessa a virada do mês. A página temporária foi removida depois.

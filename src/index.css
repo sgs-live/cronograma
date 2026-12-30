@@ -606,7 +606,7 @@
   cursor: default;
 }
 
-/* A semana (W1..W4) do cabeçalho: abre a janela da semana. */
+/* A semana do cabeçalho: abre a janela da semana de calendário. */
 .cg-board-week {
   position: absolute;
   top: 30px;

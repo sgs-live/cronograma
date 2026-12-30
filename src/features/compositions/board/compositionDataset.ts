@@ -1,5 +1,4 @@
 import { NEUTRAL_TASK_COLOR } from '@/domain/colors'
-import { endOfTimelineWeek, startOfTimelineWeek } from '@/domain/timeline'
 import type { DependencyRow, TaskRow } from '@/types/domain'
 
 /**
@@ -36,6 +35,23 @@ export function compositionTaskId(projectId: string, taskId: string): string {
   return projectId + ':' + taskId
 }
 
+/**
+ * Atividade de origem de cada linha da composição.
+ *
+ * O id da linha é prefixado pelo cronograma, para que as atividades de
+ * cronogramas diferentes convivam sem colidir; a folha de caderno (com as
+ * anotações) é a da atividade de origem.
+ */
+export function compositionSourceTasks(sources: CompositionSource[]): Map<string, TaskRow> {
+  const map = new Map<string, TaskRow>()
+  for (const source of sources) {
+    for (const task of source.tasks) {
+      map.set(compositionTaskId(source.projectId, task.id), task)
+    }
+  }
+  return map
+}
+
 export interface CompositionDataset {
   /** Atividades de todos os cronogramas, com o cronograma como agrupamento. */
   tasks: TaskRow[]
@@ -50,8 +66,9 @@ export interface CompositionDataset {
  *   e o período que abrange as suas atividades.
  * - As atividades mantêm a hierarquia do próprio cronograma; a raiz passa a
  *   pendurar no agrupamento.
- * - Os períodos são encaixados na coluna de semana (W1..W4) do quadro: a
- *   barra começa na divisória da semana e termina na última semana do mês.
+ * - Os períodos são os mesmos do cronograma: a composição compara os
+ *   cronogramas na mesma escala, e as colunas de semana do quadro já são a
+ *   grade de leitura — a barra não é esticada até a borda da semana.
  * - Os vínculos só existem dentro do cronograma de origem.
  */
 export function buildCompositionDataset(sources: CompositionSource[]): CompositionDataset {
@@ -72,16 +89,16 @@ export function buildCompositionDataset(sources: CompositionSource[]): Compositi
       if (end && (!maxEnd || end > maxEnd)) maxEnd = end
     }
 
-    // O agrupamento é o próprio cronograma: começa e termina nas semanas
-    // extremas das suas atividades.
+    // O agrupamento é o próprio cronograma: começa e termina nas atividades
+    // extremas dele.
     tasks.push({
       id: groupId,
       project_id: source.projectId,
       parent_id: null,
       name: source.projectName,
       description: '',
-      start_date: minStart ? startOfTimelineWeek(minStart) : '',
-      end_date: maxEnd ? endOfTimelineWeek(maxEnd) : '',
+      start_date: minStart ?? '',
+      end_date: maxEnd ?? '',
       progress: 0,
       color,
       position: 0,
@@ -99,8 +116,8 @@ export function buildCompositionDataset(sources: CompositionSource[]): Compositi
         parent_id: task.parent_id
           ? compositionTaskId(source.projectId, task.parent_id)
           : groupId,
-        start_date: task.start_date ? startOfTimelineWeek(task.start_date) : task.start_date,
-        end_date: task.end_date ? endOfTimelineWeek(task.end_date) : task.end_date,
+        start_date: task.start_date,
+        end_date: task.end_date,
         // A composicao nao mostra as etiquetas de setor sobre a barra: na
         // leitura comparada elas poluem o grafico e se sobrepoem as barras
         // vizinhas.

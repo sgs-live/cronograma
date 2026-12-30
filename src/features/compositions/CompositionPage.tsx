@@ -37,9 +37,10 @@ import { useAuth } from '@/features/auth/auth-context'
 import { TimelineBoard } from '@/features/gantt/board/TimelineBoard'
 import { useChartFullscreen } from '@/features/gantt/useChartFullscreen'
 import { GridControls } from '@/features/schedules/components/GridControls'
+import { TaskDetailsModal } from '@/features/schedules/components/TaskDetailsModal'
 import { ProjectFormDialog } from '@/features/schedules/components/ProjectFormDialog'
 import { cn } from '@/lib/utils'
-import { computeEffectiveRanges } from '@/domain/tasks'
+import { computeEffectiveProgress, computeEffectiveRanges } from '@/domain/tasks'
 import {
   buildActivityNumbers,
   buildDependencyView,
@@ -72,6 +73,7 @@ import type {
 import {
   buildCompositionDataset,
   compositionParentIds,
+  compositionSourceTasks,
   type CompositionSource,
 } from './board/compositionDataset'
 import { CompositionShareDialog } from './components/CompositionShareDialog'
@@ -103,7 +105,8 @@ function linkColor(link: CompositionProjectLink, index: number): string {
  * Composição: leitura comparada de vários cronogramas no mesmo quadro.
  *
  * A tela usa o mesmo quadro dos cronogramas específicos (coluna de
- * atividades à esquerda, linha do tempo à direita, meses com W1..W4). Cada
+ * atividades à esquerda, linha do tempo à direita, meses com as semanas
+ * de calendário que os atravessam). Cada
  * cronograma da composição entra como agrupamento, com a cor de
  * identificação; as atividades dele ficam abaixo, e a comparação entre os
  * cronogramas acontece na mesma linha do tempo.
@@ -294,6 +297,49 @@ export function CompositionPage() {
         dependencies: projectData[link.project_id]?.dependencies ?? [],
       }))
   }, [composition, locallyHidden, projectData])
+
+  /**
+   * A folha de caderno aberta na composição.
+   *
+   * A folha é a da atividade de origem: as anotações moram no cronograma de
+   * origem, e a composição só as lê. O agrupamento (o cronograma) não tem
+   * folha.
+   */
+  const [details, setDetails] = useState<{
+    task: TaskRow
+    progress: number
+    range: { start: string | null; end: string | null } | null
+  } | null>(null)
+
+  /** Atividade de origem de cada linha da composição (a folha de caderno). */
+  const sourceTasks = useMemo(() => compositionSourceTasks(sources), [sources])
+
+  /** Progresso e período efetivos, como no cronograma de origem. */
+  const sourceRanges = useMemo(
+    () => computeEffectiveRanges([...sourceTasks.values()]),
+    [sourceTasks],
+  )
+  const sourceProgress = useMemo(
+    () => computeEffectiveProgress([...sourceTasks.values()]),
+    [sourceTasks],
+  )
+
+  /**
+   * Abre a folha de caderno da atividade (dois cliques no chip ou no nome
+   * dela na coluna de atividades).
+   */
+  const openDetails = useCallback(
+    (id: string) => {
+      const task = sourceTasks.get(id)
+      if (!task) return
+      setDetails({
+        task,
+        progress: sourceProgress.get(task.id) ?? task.progress,
+        range: sourceRanges.get(task.id) ?? null,
+      })
+    },
+    [sourceTasks, sourceProgress, sourceRanges],
+  )
 
   /** Atividades e vínculos de todos os cronogramas, já prefixedos. */
   const dataset = useMemo(() => buildCompositionDataset(sources), [sources])
@@ -722,7 +768,7 @@ export function CompositionPage() {
                 canCollapseAll={canCollapseAll}
                 onMove={() => {}}
                 onResize={() => {}}
-                onOpenDetails={() => {}}
+                onOpenDetails={openDetails}
               />
               {boardRows.length === 0 ? (
                 <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-background/70 p-6">
@@ -737,6 +783,18 @@ export function CompositionPage() {
         </div>
 
       </div>
+
+      {details ? (
+        <TaskDetailsModal
+          task={details.task}
+          progress={details.progress}
+          range={details.range}
+          userId={user?.id ?? ''}
+          // A composição só lê: as anotações são do cronograma de origem.
+          canAnnotate={false}
+          onClose={() => setDetails(null)}
+        />
+      ) : null}
 
       {editOpen ? (
         <ProjectFormDialog
