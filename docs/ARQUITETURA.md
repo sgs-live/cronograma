@@ -49,7 +49,7 @@ Decisões arquiteturais centrais:
 | `src/services/editors.ts` | RPCs de editores de cronograma e de composição + tradução de erros. |
 | `src/services/compositions.ts` | CRUD de composições e vínculos (ordem, cor, visibilidade), `createComposition`, papel e tradução de erros. |
 | `src/features/auth/` | `AuthProvider` (sessão + perfil + recuperação/redefinição), `RequireAuth`, `GuestOnly`, `AuthLayout` e páginas de login/recuperação/redefinição. |
-| `src/features/dashboard/` | Dashboard unificado de cronogramas e composições. |
+| `src/features/dashboard/` | Dashboard unificado de cronogramas e composições: rail com as vistas Cronogramas / Composições / Compartilhados comigo (esta última só com o papel de editor). |
 | `src/features/compositions/` | `CompositionPage` (visualização + painel de configuração), `CompositionCreateDialog`, `CompositionShareDialog`. |
 | `src/features/gantt/board/` | Quadro do editor: `TimelineBoard` (coluna de atividades com número e coluna "Após" + linha do tempo em SVG, com a linha da tarefa, as barras e as linhas de dependência). |
 | `src/features/schedules/` | `SchedulePage` (editor), `useAutosave` (fila de alterações com debounce), `TaskDialog` (criar/editar/visualizar), `DependencyField` (campo "Depende de"), `NameChipField` (campos "Setor" e "Responsável", com etiquetas), `FilterSelect` (filtros da linha de controles), `TaskDetailsModal` (detalhes e anotações da atividade), `ProjectFormDialog`, `ShareDialog`, `DeleteTasksDialog`. |
@@ -189,6 +189,7 @@ O uso de **HashRouter** garante funcionamento no GitHub Pages sem regras de rees
 - **Setor e responsável vazios viram `NULL`:** o banco aceita `NULL` ou um texto de 1 a 500 caracteres (`tasks_responsible_name_check` e `tasks_sector_name_check`); string vazia violaria a restrição e derrubaria todo o ciclo de salvamento (`normalizeNames`, em `src/domain/labels.ts`).
 - Alterações novas durante um salvamento ficam em nova fila e disparam outro ciclo.
 - Em erro: snapshot é devolvido à fila (operações idempotentes), status vira `error` com mensagem traduzida e botão “Tentar novamente”.
+- **Permissão revogada durante a sessão:** o proprietário pode revogar a autorização com o cronograma aberto no editor. A recusa do banco (`row-level security`) é reconhecida (`isPermissionError`); o autosave avisa a página pelo registro `onPermissionDenied`, que refaz a consulta de papel (`fetchProjectRole`). Perdeu o papel, a tela passa para somente leitura, **descarta a fila pendente** (`discard`) e recarrega atividades e dependências do servidor — o que não chegou a ser gravado some da tela, em vez de ficar ali como se tivesse sido salvo.
 - Eventos do navegador: `online` reenvia pendências; `beforeunload` alerta se houver algo pendente/salvando; ao desmontar (troca de rota) tenta concluir pendências.
 - Status exibido no cabeçalho: pendentes, salvando, salvo ou erro.
 

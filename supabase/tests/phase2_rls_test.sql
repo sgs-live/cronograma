@@ -25,10 +25,10 @@ begin
   insert into gantt.projects (owner_id, name, description) values (v_a, 'Projeto Teste A', 'Projeto criado em teste') returning id into v_pa;
   insert into _gantt_test_results values ('owner_creates_project', v_pa is not null, null);
 
-  insert into gantt.tasks (project_id, name, start_date, end_date, position) values (v_pa, 'Tarefa 1', '2026-01-05', '2026-01-10', 0) returning id into v_t1;
-  insert into gantt.tasks (project_id, parent_id, name, start_date, end_date, position) values (v_pa, v_t1, 'Subtarefa 1.1', '2026-01-05', '2026-01-07', 0) returning id into v_t2;
-  insert into gantt.tasks (project_id, name, start_date, progress, position, is_milestone) values (v_pa, 'Marco 1', '2026-01-12', 0, 1, true) returning id into v_t3;
-  insert into gantt.tasks (project_id, name, start_date, end_date, progress, position) values (v_pa, 'Tarefa 2', '2026-01-13', '2026-01-20', 50, 2) returning id into v_t4;
+  insert into gantt.tasks (project_id, name, start_date, end_date, position, color) values (v_pa, 'Tarefa 1', '2026-01-05', '2026-01-10', 0, '#2563eb') returning id into v_t1;
+  insert into gantt.tasks (project_id, parent_id, name, start_date, end_date, position, color) values (v_pa, v_t1, 'Subtarefa 1.1', '2026-01-05', '2026-01-07', 0, '#2563eb') returning id into v_t2;
+  insert into gantt.tasks (project_id, name, start_date, progress, position, is_milestone, color) values (v_pa, 'Marco 1', '2026-01-12', 0, 1, true, '#2563eb') returning id into v_t3;
+  insert into gantt.tasks (project_id, name, start_date, end_date, progress, position, color) values (v_pa, 'Tarefa 2', '2026-01-13', '2026-01-20', 50, 2, '#2563eb') returning id into v_t4;
   insert into _gantt_test_results values ('owner_creates_hierarchy_and_milestone', v_t1 is not null and v_t2 is not null and v_t3 is not null and v_t4 is not null, null);
 
   insert into gantt.dependencies (project_id, predecessor_id, successor_id, type) values (v_pa, v_t2, v_t3, 'FS') returning id into v_dep;
@@ -36,18 +36,18 @@ begin
 
   -- Segundo projeto do A (para testes de integridade entre projetos e composição)
   insert into gantt.projects (owner_id, name) values (v_a, 'Projeto Teste B') returning id into v_pb;
-  insert into gantt.tasks (project_id, name, start_date, end_date) values (v_pb, 'Tarefa do projeto B', '2026-02-01', '2026-02-05') returning id into v_tb;
+  insert into gantt.tasks (project_id, name, start_date, end_date, color) values (v_pb, 'Tarefa do projeto B', '2026-02-01', '2026-02-05', '#2563eb') returning id into v_tb;
 
   -- ========== INTEGRIDADE: datas, marcos, hierarquia, dependências ==========
   begin
-    insert into gantt.tasks (project_id, name, start_date, end_date) values (v_pa, 'Datas invertidas', '2026-03-10', '2026-03-01');
+    insert into gantt.tasks (project_id, name, start_date, end_date, color) values (v_pa, 'Datas invertidas', '2026-03-10', '2026-03-01', '#2563eb');
     insert into _gantt_test_results values ('dates_end_before_start_blocked', false, 'inserção permitida');
   exception when others then
     insert into _gantt_test_results values ('dates_end_before_start_blocked', sqlstate = '23514', sqlstate || ':' || sqlerrm);
   end;
 
   begin
-    insert into gantt.tasks (project_id, name, start_date, end_date, is_milestone) values (v_pa, 'Marco inválido', '2026-03-01', '2026-03-05', true);
+    insert into gantt.tasks (project_id, name, start_date, end_date, is_milestone, color) values (v_pa, 'Marco inválido', '2026-03-01', '2026-03-05', true, '#2563eb');
     insert into _gantt_test_results values ('milestone_end_must_equal_start', false, 'inserção permitida');
   exception when others then
     insert into _gantt_test_results values ('milestone_end_must_equal_start', sqlstate = '23514', sqlstate || ':' || sqlerrm);
@@ -57,7 +57,9 @@ begin
     update gantt.tasks set parent_id = v_t2 where id = v_t1;
     insert into _gantt_test_results values ('task_parent_cycle_blocked', false, 'update permitido');
   exception when others then
-    insert into _gantt_test_results values ('task_parent_cycle_blocked', sqlerrm like '%task_parent_cycle%', sqlstate || ':' || sqlerrm);
+    -- A hierarquia tem dois niveis: o gatilho de subtarefa aninhada (Fase 9) recusa
+    -- antes do de ciclo, entao o erro pode ser 'task_nested_subtask' ou 'task_parent_cycle'.
+    insert into _gantt_test_results values ('task_parent_cycle_blocked', sqlerrm like '%task_parent_cycle%' or sqlerrm like '%task_nested_subtask%', sqlstate || ':' || sqlerrm);
   end;
 
   begin
@@ -160,7 +162,7 @@ begin
   -- ========== EDITOR (B) — pode editar, não pode administrar ==========
   perform set_config('request.jwt.claims', json_build_object('sub', v_b, 'role', 'authenticated')::text, true);
 
-  insert into gantt.tasks (project_id, name, start_date, end_date) values (v_pa, 'Tarefa do editor', '2026-01-15', '2026-01-16') returning id into v_task;
+  insert into gantt.tasks (project_id, name, start_date, end_date, color) values (v_pa, 'Tarefa do editor', '2026-01-15', '2026-01-16', '#2563eb') returning id into v_task;
   update gantt.tasks set progress = 25, name = 'Tarefa do editor (editada)' where id = v_task returning id into v_task2;
   insert into _gantt_test_results values ('editor_can_insert_and_update_task', v_task is not null and v_task2 = v_task, null);
 
@@ -216,7 +218,7 @@ begin
   insert into _gantt_test_results values ('other_user_can_view_tasks', v_cnt >= 4, 'rows=' || v_cnt);
 
   begin
-    insert into gantt.tasks (project_id, name) values (v_pa, 'Tarefa invasora');
+    insert into gantt.tasks (project_id, name, color) values (v_pa, 'Tarefa invasora', '#2563eb');
     insert into _gantt_test_results values ('other_user_cannot_insert_task', false, 'inserção permitida');
   exception when others then
     insert into _gantt_test_results values ('other_user_cannot_insert_task', sqlstate = '42501', sqlstate || ':' || sqlerrm);
@@ -263,7 +265,7 @@ begin
   perform set_config('request.jwt.claims', json_build_object('sub', v_b, 'role', 'authenticated')::text, true);
 
   begin
-    insert into gantt.tasks (project_id, name) values (v_pa, 'Tarefa após revogação');
+    insert into gantt.tasks (project_id, name, color) values (v_pa, 'Tarefa após revogação', '#2563eb');
     insert into _gantt_test_results values ('revoked_editor_cannot_insert_task', false, 'inserção permitida');
   exception when others then
     insert into _gantt_test_results values ('revoked_editor_cannot_insert_task', sqlstate = '42501', sqlstate || ':' || sqlerrm);
@@ -322,7 +324,7 @@ begin
   insert into _gantt_test_results values ('composition_editor_can_add_project', v_cp is not null, null);
 
   begin
-    insert into gantt.tasks (project_id, name) values (v_pb, 'Tarefa invasora via composição');
+    insert into gantt.tasks (project_id, name, color) values (v_pb, 'Tarefa invasora via composição', '#2563eb');
     insert into _gantt_test_results values ('composition_editor_cannot_edit_source_project', false, 'inserção permitida');
   exception when others then
     insert into _gantt_test_results values ('composition_editor_cannot_edit_source_project', sqlstate = '42501', sqlstate || ':' || sqlerrm);

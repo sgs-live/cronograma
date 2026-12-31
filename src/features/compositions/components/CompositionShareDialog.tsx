@@ -28,9 +28,11 @@ interface CompositionShareDialogProps {
     owner: Pick<Profile, 'id' | 'display_name' | 'email'> | null
   }
   onClose: () => void
+  /** Avisa que a lista de editores mudou (o selo de papel se atualiza). */
+  onChanged?: () => void
 }
 
-export function CompositionShareDialog({ composition, onClose }: CompositionShareDialogProps) {
+export function CompositionShareDialog({ composition, onClose, onChanged }: CompositionShareDialogProps) {
   const [editors, setEditors] = useState<EditorEntry[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -76,6 +78,7 @@ export function CompositionShareDialog({ composition, onClose }: CompositionShar
       await grantCompositionEditor(composition.id, trimmed)
       await loadEditors()
       setEmail('')
+      onChanged?.()
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Não foi possível autorizar o usuário.')
     } finally {
@@ -89,6 +92,7 @@ export function CompositionShareDialog({ composition, onClose }: CompositionShar
     try {
       await revokeCompositionEditor(composition.id, userId)
       await loadEditors()
+      onChanged?.()
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Não foi possível revogar a autorização.')
     } finally {

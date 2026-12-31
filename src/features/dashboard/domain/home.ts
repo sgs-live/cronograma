@@ -13,7 +13,7 @@ import type { ProjectRole, TaskRow } from '@/types/domain'
 export type HomeView = 'projects' | 'compositions' | 'shared'
 
 export const HOME_VIEW_TITLE: Record<HomeView, string> = {
-  projects: 'Meus Cronogramas',
+  projects: 'Cronogramas',
   compositions: 'Composições',
   shared: 'Compartilhados comigo',
 }

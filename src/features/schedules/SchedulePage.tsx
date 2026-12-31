@@ -72,7 +72,7 @@ import {
 } from '@/domain/filters'
 import { FilterSelect } from './components/FilterSelect'
 import { listDependencies } from '@/services/dependencies'
-import { getProject, fetchProjectRole, updateProject } from '@/services/projects'
+import { getProject, fetchProjectRole, translateProjectError, updateProject } from '@/services/projects'
 import { listTasks } from '@/services/tasks'
 import type { DependencyRow, ProjectRole, ProjectWithOwner, TaskRow } from '@/types/domain'
 import { DeleteTasksDialog } from './components/DeleteTasksDialog'
@@ -80,7 +80,7 @@ import { ProjectFormDialog } from './components/ProjectFormDialog'
 import { ShareDialog } from './components/ShareDialog'
 import { TaskDetailsModal } from './components/TaskDetailsModal'
 import { TaskDialog, type TaskDraft } from './components/TaskDialog'
-import { useScheduleAutosave, type SaveStatus } from './useAutosave'
+import { isPermissionError, useScheduleAutosave, type SaveStatus } from './useAutosave'
 
 type TaskDialogState =
   | { mode: 'create'; parentId: string | null }
@@ -176,6 +176,11 @@ export function SchedulePage() {
   const [projectDialogOpen, setProjectDialogOpen] = useState(false)
   const [descriptionOpen, setDescriptionOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
+  /**
+   * O proprietario revogou a autorizacao durante a sessao: o cronograma volta
+   * ao modo somente leitura e o que ficou pendente (nunca gravado) some.
+   */
+  const [permissionLost, setPermissionLost] = useState(false)
   const [deleteConfirm, setDeleteConfirm] = useState<string[] | null>(null)
   // Como tratar as subtarefas aninhadas na exclusão.
   const [deleteMode, setDeleteMode] = useState<TaskDeletionMode>('promote')
@@ -185,6 +190,9 @@ export function SchedulePage() {
   const tasksRef = useRef<TaskRow[]>([])
   const depsRef = useRef<DependencyRow[]>([])
   const autosave = useScheduleAutosave()
+  // Descartar o que ficou pendente e avisar da perda de permissao: as duas
+  // funcoes sao estaveis, para nao refazerem o efeito a cada render.
+  const { discard: discardPending, onPermissionDenied: registerPermissionDenied } = autosave
 
   // Carrega cronograma, permissão, tarefas e dependências.
   useEffect(() => {
@@ -411,6 +419,48 @@ export function SchedulePage() {
     depsRef.current = next
     setDependencies(next)
   }, [])
+
+  /**
+   * Confere a permissao de edicao depois que o servidor recusa uma gravacao.
+   *
+   * O proprietario pode revogar a autorizacao a qualquer momento: quem
+   * estava com o cronograma aberto descobre isso quando o banco barra a
+   * gravacao (RLS). Aí o cronograma volta ao modo somente leitura, e o que
+   * ficou pendente — nunca gravado — e descartado e recarregado do servidor.
+   */
+  async function recheckPermission() {
+    try {
+      const freshRole = await fetchProjectRole(projectId, userId, project?.owner_id)
+      if (freshRole === 'owner' || freshRole === 'editor') return
+      setRole(freshRole)
+      setPermissionLost(true)
+      discardPending()
+      const [freshTasks, freshDependencies] = await Promise.all([
+        listTasks(projectId),
+        listDependencies(projectId),
+      ])
+      replaceTasks(freshTasks)
+      replaceDependencies(freshDependencies)
+    } catch {
+      // Sem resposta do servidor: a tela segue como esta.
+    }
+  }
+
+  // O banco recusa a gravacao quando o proprietario revoga a autorizacao:
+  // a tela confere o papel e volta ao modo somente leitura. O registro no
+  // autosave e feito uma vez; a conferencia usa os dados mais recentes.
+  const recheckRef = useRef<() => void>(() => {})
+
+  useEffect(() => {
+    recheckRef.current = () => {
+      void recheckPermission()
+    }
+  })
+
+  useEffect(() => {
+    registerPermissionDenied(() => recheckRef.current())
+    return () => registerPermissionDenied(null)
+  }, [registerPermissionDenied])
 
   // ----- Interações do quadro -----
   const handleSelectionChange = useCallback((ids: string[]) => {
@@ -780,7 +830,19 @@ export function SchedulePage() {
         </Alert>
       ) : null}
 
-      {autosave.status === 'error' ? (
+      {permissionLost ? (
+        <Alert className="shrink-0">
+          <CircleAlert aria-hidden="true" />
+          <AlertTitle>Autorização revogada</AlertTitle>
+          <AlertDescription>
+            O proprietário revogou sua autorização de edição. O cronograma voltou ao modo somente leitura e as
+            alterações que estavam pendentes foram descartadas. Se a autorização for renovada, recarregue a página
+            para voltar a editar.
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {autosave.status === 'error' && !permissionLost ? (
         <Alert variant="destructive" className="shrink-0">
           <CircleAlert aria-hidden="true" />
           <AlertTitle>Não foi possível salvar</AlertTitle>
@@ -1090,7 +1152,11 @@ export function SchedulePage() {
               setProject((prev) => (prev ? { ...prev, ...updated } : prev))
               return null
             } catch (err) {
-              return err instanceof Error ? err.message : 'Não foi possível salvar os dados do cronograma.'
+              // Recusa por permissao: o proprietario revogou a autorizacao.
+              if (isPermissionError(err)) void recheckPermission()
+              return err instanceof Error
+                ? translateProjectError(err)
+                : 'Não foi possível salvar os dados do cronograma.'
             }
           }}
           onClose={() => setProjectDialogOpen(false)}

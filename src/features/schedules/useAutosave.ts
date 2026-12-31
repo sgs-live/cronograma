@@ -65,6 +65,21 @@ function toDependencyWrite(dep: DependencyRow): DependencyWrite {
   }
 }
 
+/**
+ * Verdadeiro quando o servidor recusou a operacao por falta de permissao.
+ *
+ * A RLS do banco responde com "row-level security" quando o usuario nao e mais
+ * editor do cronograma — acontece quando o proprietario revoga a autorizacao
+ * com o cronograma aberto no editor.
+ */
+export function isPermissionError(err: unknown): boolean {
+  const message =
+    typeof err === 'object' && err !== null && 'message' in err && typeof (err as { message: unknown }).message === 'string'
+      ? (err as { message: string }).message
+      : ''
+  return message.toLowerCase().includes('row-level security')
+}
+
 export function describeSaveError(err: unknown): string {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return 'Sem conexão com a internet. As alterações serão reenviadas quando a conexão voltar.'
@@ -95,6 +110,10 @@ export function describeSaveError(err: unknown): string {
 export interface ScheduleAutosave {
   status: SaveStatus
   error: string | null
+  /** Verdadeiro quando o ultimo erro foi recusa de permissao do banco. */
+  permissionDenied: boolean
+  /** Registra o que fazer quando o banco recusa a gravacao por permissao. */
+  onPermissionDenied: (handler: (() => void) | null) => void
   markTaskUpsert: (task: TaskRow) => void
   markTasksUpsert: (tasks: TaskRow[]) => void
   markTaskDelete: (ids: string[]) => void
@@ -102,6 +121,8 @@ export interface ScheduleAutosave {
   markDependencyDelete: (id: string) => void
   flushNow: () => Promise<void>
   retry: () => void
+  /** Descarta o que esta pendente (usado quando a permissao foi revogada). */
+  discard: () => void
 }
 
 /**
@@ -117,6 +138,9 @@ export function useScheduleAutosave(): ScheduleAutosave {
   const flushRef = useRef<() => Promise<void>>(async () => {})
   const [status, setStatus] = useState<SaveStatus>('saved')
   const [error, setError] = useState<string | null>(null)
+  const [permissionDenied, setPermissionDenied] = useState(false)
+  // Quem reage a perda de permissao (a tela do cronograma).
+  const permissionHandlerRef = useRef<(() => void) | null>(null)
 
   const scheduleFlush = useCallback((delay: number = DEBOUNCE_MS) => {
     setStatus('pending')
@@ -213,10 +237,14 @@ export function useScheduleAutosave(): ScheduleAutosave {
     if (firstError) {
       setStatus('error')
       setError(describeSaveError(firstError))
+      const denied = isPermissionError(firstError)
+      setPermissionDenied(denied)
+      if (denied) permissionHandlerRef.current?.()
     } else if (!isPendingEmpty(pendingRef.current)) {
       scheduleFlush(250)
     } else {
       setStatus('saved')
+      setPermissionDenied(false)
     }
   }, [scheduleFlush])
 
@@ -322,9 +350,29 @@ export function useScheduleAutosave(): ScheduleAutosave {
     void flushRef.current()
   }, [])
 
+  /**
+   * Esquece o que ficou pendente: usado quando o proprietario revoga a
+   * autorizacao e o que nao chegou a ser gravado deve sumir da tela.
+   */
+  const onPermissionDenied = useCallback((handler: (() => void) | null) => {
+    permissionHandlerRef.current = handler
+  }, [])
+
+  const discard = useCallback(() => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current)
+      timerRef.current = null
+    }
+    pendingRef.current = createEmptyPending()
+    setStatus('saved')
+    setError(null)
+    setPermissionDenied(false)
+  }, [])
+
   return {
     status,
     error,
+    permissionDenied,
     markTaskUpsert,
     markTasksUpsert,
     markTaskDelete,
@@ -332,5 +380,7 @@ export function useScheduleAutosave(): ScheduleAutosave {
     markDependencyDelete,
     flushNow,
     retry,
+    discard,
+    onPermissionDenied,
   }
 }

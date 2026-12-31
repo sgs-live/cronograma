@@ -105,7 +105,7 @@ begin
   insert into _gantt_comp_results values ('composition_editor_adds_project', true, null);
 
   begin
-    insert into gantt.tasks (project_id, name) values (v_p1, 'Invasora');
+    insert into gantt.tasks (project_id, name, color) values (v_p1, 'Invasora', '#2563eb');
     insert into _gantt_comp_results values ('composition_editor_cannot_edit_source_project', false, 'permitido');
   exception when others then
     insert into _gantt_comp_results values ('composition_editor_cannot_edit_source_project', sqlstate = '42501', sqlstate || ':' || sqlerrm);

@@ -102,7 +102,7 @@ O projeto Supabase é compartilhado e o histórico remoto de migrações tem cen
 ### Domínio (`npm test`)
 
 ```bash
-npm test        # tsx scripts/check-domain.ts — 30 grupos de testes
+npm test        # tsx scripts/check-domain.ts — 61 grupos de testes
 npm run check   # lint + build + testes de domínio
 ```
 
@@ -118,7 +118,29 @@ Os arquivos em `supabase/tests/` são modelos com marcadores (`__A_ID__`, `__B_I
 3. Executar via API de gerenciamento com `BEGIN; <sql preenchido>`; a última instrução retorna um JSON com `name`, `ok` e `detail` de cada caso; a transação termina em `ROLLBACK` (o script já inclui `rollback;`).
 4. Conferir que as tabelas de negócio continuam sem resíduos.
 
-Resultado da última execução (Fase 6): `phase2_rls_test.sql` 64/64, `phase4_duplicate_project_test.sql` 17/17, `phase5_composition_test.sql` 23/23 — **104/104**.
+Resultado da última execução: `phase2_rls_test.sql` 64/64, `phase4_duplicate_project_test.sql` 17/17, `phase5_composition_test.sql` 23/23 — **104/104**.
+
+#### Runner automatizado
+
+O procedimento acima pode ser automatizado. O runner `.test-harness/run-sql-tests.ps1` faz tudo: lê o token do CLI no Gerenciador de Credenciais do Windows (alvo `Supabase CLI:supabase`), escolhe os usuários de teste (A e B são as contas do projeto; C é o terceiro usuário com perfil), substitui os marcadores, envia o SQL pela API de gerenciamento e extrai o JSON dos casos.
+
+```bash
+pwsh -NoProfile -File .test-harness/run-sql-tests.ps1
+```
+
+Dois detalhes do runner:
+
+- A API de gerenciamento devolve **apenas o resultado do último comando**. Por isso o runner troca a instrução final (`select ... from _gantt_test_results`) por um bloco `RAISE EXCEPTION`: a exceção carrega o JSON para fora da transação e, ao abortar, desfaz tudo — nada fica no banco (é o que substitui o `ROLLBACK`).
+- Cada suíte usa um nome próprio de tabela temporária (`_gantt_test_results`, `_gantt_dup_results`, `_gantt_comp_results`); o runner detecta o nome no arquivo.
+
+### Compartilhamento de ponta a ponta (API real)
+
+```bash
+$env:SERVICE_ROLE_KEY='<service_role>'   # so para montar/limpar os dados de teste
+node .test-harness/run.mjs
+```
+
+A suíte (`.test-harness/run.mjs`, 76 casos em 9 grupos) fala com a API real usando a sessão de cada usuário — a RLS age exatamente como em produção. Ela cria seus próprios dados e os apaga no fim; o `service_role` serve só para limpar o que sobrou.
 
 ### Verificações de integridade do catálogo
 

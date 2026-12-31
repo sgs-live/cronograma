@@ -94,9 +94,11 @@ export function HomePage() {
 
     if (view === 'projects') return projectItems
     if (view === 'compositions') return compositionItems
+    // "Compartilhados comigo" e o que outro usuario autorizou a editar:
+    // os itens so visiveis (papel de visualizacao) nao entram.
     return [
-      ...projectItems.filter((item) => projectRoles.get(item.project.id) !== 'owner'),
-      ...compositionItems.filter((item) => compositionRoles.get(item.composition.id) !== 'owner'),
+      ...projectItems.filter((item) => projectRoles.get(item.project.id) === 'editor'),
+      ...compositionItems.filter((item) => compositionRoles.get(item.composition.id) === 'editor'),
     ]
   }, [view, projects, compositions, projectRoles, compositionRoles])
 
@@ -303,6 +305,7 @@ export function HomePage() {
             name: shareComposition.name,
             owner: shareComposition.owner,
           }}
+          onChanged={() => void reload().catch(() => undefined)}
           onClose={() => setShareComposition(null)}
         />
       ) : null}

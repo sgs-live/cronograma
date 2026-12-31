@@ -22,10 +22,8 @@ begin
   returning id into v_pa;
   insert into gantt.tasks (project_id, name, start_date, end_date, progress, color, position)
   values (v_pa, 'Pai', '2026-01-05', '2026-01-10', 10, '#2563eb', 0) returning id into v_t1;
-  insert into gantt.tasks (project_id, parent_id, name, start_date, end_date, progress, position)
-  values (v_pa, v_t1, 'Filha', '2026-01-06', '2026-01-08', 50, 0) returning id into v_t2;
-  insert into gantt.tasks (project_id, name, start_date, progress, position, is_milestone)
-  values (v_pa, 'Marco', '2026-01-12', 0, 1, true) returning id into v_t3;
+  insert into gantt.tasks (project_id, parent_id, name, start_date, end_date, progress, position, color) values (v_pa, v_t1, 'Filha', '2026-01-06', '2026-01-08', 50, 0, '#2563eb') returning id into v_t2;
+  insert into gantt.tasks (project_id, name, start_date, progress, position, is_milestone, color) values (v_pa, 'Marco', '2026-01-12', 0, 1, true, '#2563eb') returning id into v_t3;
   insert into gantt.dependencies (project_id, predecessor_id, successor_id, type)
   values (v_pa, v_t2, v_t3, 'FS') returning id into v_dep;
   perform gantt.grant_project_editor(v_pa, upper(v_email_b));
@@ -109,7 +107,7 @@ begin
   end;
 
   -- ===== Nome longo respeita o limite de 200 caracteres =====
-  insert into gantt.tasks (project_id, name) values (v_pa, 'Tarefa extra');
+  insert into gantt.tasks (project_id, name, color) values (v_pa, 'Tarefa extra', '#2563eb');
 end;
 $tests$;
 
