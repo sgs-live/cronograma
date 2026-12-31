@@ -67,7 +67,7 @@ export function ResetPasswordPage() {
             <AlertTitle>Senha atualizada com sucesso</AlertTitle>
             <AlertDescription>Entre novamente utilizando a nova senha.</AlertDescription>
           </Alert>
-          <Button size="lg" className="h-9 w-full" onClick={() => navigate('/login', { replace: true })}>
+          <Button className="gt-primary w-full" onClick={() => navigate('/login', { replace: true })}>
             Ir para o login
           </Button>
         </div>
@@ -87,10 +87,10 @@ export function ResetPasswordPage() {
               segurança, os links têm validade limitada e só podem ser usados uma vez.
             </AlertDescription>
           </Alert>
-          <Button nativeButton={false} render={<Link to="/forgot-password" />} size="lg" className="h-9 w-full">
+          <Button nativeButton={false} render={<Link to="/forgot-password" />} className="gt-primary w-full">
             Solicitar novo link
           </Button>
-          <Button nativeButton={false} render={<Link to="/login" />} variant="ghost" size="lg" className="h-9 w-full">
+          <Button nativeButton={false} render={<Link to="/login" />} variant="ghost" className="gt-ghost w-full py-3">
             Voltar para o login
           </Button>
         </div>
@@ -162,7 +162,7 @@ export function ResetPasswordPage() {
           </div>
         </div>
 
-        <Button type="submit" size="lg" className="h-9 w-full" disabled={isSubmitting}>
+        <Button type="submit" className="gt-primary w-full" disabled={isSubmitting}>
           {isSubmitting ? (
             <>
               <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />

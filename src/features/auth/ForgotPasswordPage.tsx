@@ -52,7 +52,7 @@ export function ForgotPasswordPage() {
               </p>
             </div>
           </div>
-          <Button nativeButton={false} render={<Link to="/login" />} variant="outline" size="lg" className="h-9 w-full">
+          <Button nativeButton={false} render={<Link to="/login" />} variant="outline" className="gt-outline w-full py-3.5">
             <ArrowLeft aria-hidden="true" />
             Voltar para o login
           </Button>
@@ -105,7 +105,7 @@ export function ForgotPasswordPage() {
           </div>
         </div>
 
-        <Button type="submit" size="lg" className="h-9 w-full" disabled={isSubmitting}>
+        <Button type="submit" className="gt-primary w-full" disabled={isSubmitting}>
           {isSubmitting ? (
             <>
               <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
@@ -116,7 +116,7 @@ export function ForgotPasswordPage() {
           )}
         </Button>
 
-        <Button nativeButton={false} render={<Link to="/login" />} variant="ghost" size="lg" className="h-9 w-full">
+        <Button nativeButton={false} render={<Link to="/login" />} variant="ghost" className="gt-ghost w-full py-3">
           <ArrowLeft aria-hidden="true" />
           Voltar para o login
         </Button>

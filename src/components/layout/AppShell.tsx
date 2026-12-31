@@ -81,7 +81,7 @@ function AppShellFrame() {
           ) : (
             <Link to="/" className="flex items-center gap-2.5 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
               <BrandMark className="size-8" />
-              <span className="font-heading text-sm font-semibold tracking-tight">Cronograma</span>
+              <span className="font-heading text-sm font-semibold tracking-tight">Gantty</span>
             </Link>
           )}
 

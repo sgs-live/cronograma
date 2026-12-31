@@ -261,7 +261,7 @@ export function SchedulePage() {
         </Link>
       ),
       // O nome do cronograma é o título da linha: a marca do aplicativo
-      // ("Cronograma") fica só nas demais telas.
+      // ("Gantty") fica só nas demais telas.
       replaceBrand: (
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
           <h1

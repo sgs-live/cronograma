@@ -6,8 +6,8 @@ import { defineConfig, loadEnv } from 'vite'
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
-  // GitHub Pages publisha o projeto em /cronograma/
-  const basePath = env.VITE_BASE_PATH || '/cronograma/'
+  // GitHub Pages publisha o projeto em /gantty/
+  const basePath = env.VITE_BASE_PATH || '/gantty/'
 
   return {
     base: basePath,

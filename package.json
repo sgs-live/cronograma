@@ -1,5 +1,5 @@
 {
-  "name": "cronograma",
+  "name": "gantty",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -17,6 +17,7 @@
     "@fontsource-variable/figtree": "^6.0.0",
     "@fontsource-variable/geist": "^5.3.1",
     "@fontsource-variable/inter": "^6.0.1",
+    "@fontsource-variable/sora": "^6.0.2",
     "@supabase/supabase-js": "^2.121.0",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { CircleAlert, CheckCircle2, Eye, EyeOff, LoaderCircle, Lock, Mail } from 'lucide-react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { CircleAlert, CheckCircle2, Eye, EyeOff, LoaderCircle } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -47,7 +47,7 @@ export function LoginPage() {
   }
 
   return (
-    <AuthLayout title="Entrar na plataforma" description="Use as mesmas credenciais da sua conta institucional.">
+    <AuthLayout title="Entrar">
       <form onSubmit={handleSubmit} className="space-y-4" noValidate>
         {state?.notice ? (
           <Alert>
@@ -58,7 +58,7 @@ export function LoginPage() {
         ) : null}
 
         {error ? (
-          <Alert variant="destructive">
+          <Alert variant="destructive" className="gt-error">
             <CircleAlert aria-hidden="true" />
             <AlertTitle>Não foi possível entrar</AlertTitle>
             <AlertDescription>{error}</AlertDescription>
@@ -67,41 +67,22 @@ export function LoginPage() {
 
         <div className="space-y-1.5">
           <Label htmlFor="email">E-mail</Label>
-          <div className="relative">
-            <Mail
-              className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-              aria-hidden="true"
-            />
-            <Input
-              id="email"
-              name="email"
-              type="email"
-              autoComplete="email"
-              placeholder="nome@instituicao.gov.br"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              className="h-9 pl-8"
-              disabled={isSubmitting}
-              required
-            />
-          </div>
+          <Input
+            id="email"
+            name="email"
+            type="email"
+            autoComplete="email"
+            placeholder="nome@tjsp.jus.br"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            disabled={isSubmitting}
+            required
+          />
         </div>
 
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between gap-2">
-            <Label htmlFor="password">Senha</Label>
-            <Link
-              to="/forgot-password"
-              className="text-xs font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-            >
-              Esqueci minha senha
-            </Link>
-          </div>
+          <Label htmlFor="password">Senha</Label>
           <div className="relative">
-            <Lock
-              className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-              aria-hidden="true"
-            />
             <Input
               id="password"
               name="password"
@@ -110,14 +91,14 @@ export function LoginPage() {
               placeholder="Sua senha"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
-              className="h-9 pr-9 pl-8"
+              className="pr-10"
               disabled={isSubmitting}
               required
             />
             <button
               type="button"
               onClick={() => setShowPassword((visible) => !visible)}
-              className="absolute right-1 top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              className="gt-eye absolute right-1 top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-md transition-colors"
               aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
             >
               {showPassword ? <EyeOff className="size-4" aria-hidden="true" /> : <Eye className="size-4" aria-hidden="true" />}
@@ -125,7 +106,7 @@ export function LoginPage() {
           </div>
         </div>
 
-        <Button type="submit" size="lg" className="h-9 w-full" disabled={isSubmitting}>
+        <Button type="submit" className="gt-primary w-full" disabled={isSubmitting}>
           {isSubmitting ? (
             <>
               <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
@@ -136,9 +117,7 @@ export function LoginPage() {
           )}
         </Button>
 
-        <p className="text-center text-xs text-muted-foreground">
-          Não há cadastro público: as contas são previamente existentes no Supabase.
-        </p>
+        <p className="gt-note">Acesso restrito a usuários cadastrados.</p>
       </form>
     </AuthLayout>
   )

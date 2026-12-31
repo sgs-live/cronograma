@@ -1,6 +1,6 @@
 # Histórico da construção (Fases 1 a 8)
 
-Registro cronológico das decisões, entregas, commits, migrações e verificações de cada fase. Commits no repositório `sgs-live/cronograma` (branch `main`); cada push dispara o workflow *Deploy to GitHub Pages*.
+Registro cronológico das decisões, entregas, commits, migrações e verificações de cada fase. Commits no repositório `sgs-live/gantty` (branch `main`); cada push dispara o workflow *Deploy to GitHub Pages*.
 
 | Fase | Tema | Commit | Deploy (Actions) | Migrações aplicadas | Testes SQL |
 |---|---|---|---|---|---|
@@ -34,13 +34,13 @@ Registro cronológico das decisões, entregas, commits, migrações e verificaç
 
 ## Fase 1 — Infraestrutura, autenticação e publicação
 
-**Escopo aprovado pelo usuário:** projeto Supabase `rdkvvigjmowtvhxqlrnp`; criar repositório público `sgs-live/cronograma`; autorizar escopo `workflow`; iniciar a Fase 1 incluindo ajuste das URLs de Auth.
+**Escopo aprovado pelo usuário:** projeto Supabase `rdkvvigjmowtvhxqlrnp`; criar repositório público `sgs-live/gantty`; autorizar escopo `workflow`; iniciar a Fase 1 incluindo ajuste das URLs de Auth.
 
 **Entregas:**
-- Scaffold Vite 8 + React 19 + TypeScript + Tailwind CSS v4 + shadcn/ui (estilo base-nova) + Lucide, com alias `@/*` e `base: '/cronograma/'` (via `VITE_BASE_PATH`).
+- Scaffold Vite 8 + React 19 + TypeScript + Tailwind CSS v4 + shadcn/ui (estilo base-nova) + Lucide, com alias `@/*` e `base: '/gantty/'` (via `VITE_BASE_PATH`).
 - Cliente Supabase único, `AuthProvider` (sessão, login, logout, recuperação/redefinição), guards `RequireAuth`/`GuestOnly`, telas de login/recuperação/redefinição, shell com menu do usuário e dashboard inicial.
 - Git init, commit inicial, repositório público criado, Pages habilitado (build_type workflow), variáveis `VITE_SUPABASE_URL`/`VITE_SUPABASE_ANON_KEY`, workflow `deploy.yml`.
-- Supabase vinculado (`supabase link`); Auth atualizado: `site_url = https://sgs-live.github.io/cronograma/` e `uri_allow_list = https://sgs-live.github.io/cronograma/**, http://localhost:5173/**`; `disable_signup` mantido `true`.
+- Supabase vinculado (`supabase link`); Auth atualizado: `site_url = https://sgs-live.github.io/gantty/` e `uri_allow_list = https://sgs-live.github.io/gantty/**, http://localhost:5173/**`; `disable_signup` mantido `true`.
 
 **Decisões e incidentes:**
 - Chave `sb_publishable_...` retornada pelo CLI respondia 401 no gateway; adotada a chave `anon` legada (REST/Auth responderam 200/400 esperados). Variável do GitHub inicialmente gravada com BOM via pipe; corrigida com `gh variable set --body`.
@@ -145,7 +145,7 @@ Registro cronológico das decisões, entregas, commits, migrações e verificaç
 
 ## Estado final
 
-- Todas as fases planejadas (1 a 9) concluídas e publicadas em `https://sgs-live.github.io/cronograma/`.
+- Todas as fases planejadas (1 a 9) concluídas e publicadas em `https://sgs-live.github.io/gantty/`.
 - Pontos em aberto/limitações registradas no README (dependências apenas FS na UI; recursos PRO do SVAR não usados; sem testes E2E automatizados com credenciais reais; validação de entrega de e-mail de recuperação dependente do SMTP; duplicação não cobre composições; avisos não bloqueantes de Node 20 nas actions e `EBADENGINE` de dependências de desenvolvimento do ESLint no Node local 22.15).
 - A fase 9 agrupou correções do quadro (dimensionamento dinâmico, linha em todas as linhas, chip da tarefa mais grosso, progresso da tarefa refletindo as subtarefas, respiro nas bordas), a correção do salvamento (responsável em branco gravado como `NULL`, atividades e dependências em fases independentes) e o modal de detalhes com anotações.
 
@@ -228,7 +228,7 @@ Registro cronológico das decisões, entregas, commits, migrações e verificaç
 - `src/index.css`: o modal passou a usar a **textura de papel** como fundo (com a cor-base marfim `#F7F4EC`); a encadernação lateral trocou os traços desenhados em CSS pela **argola metálica** repetida verticalmente (`background-repeat: repeat-y`, proporção original 72×56 preservada); a **pena e o tinteiro** viraram imagem decorativa na coluna à esquerda do conteúdo, com opacidade baixa e `pointer-events: none`; os cartões de anotação ganharam sombra discreta; o overlay aplica `backdrop-filter: blur(5px)`, escurecendo e desfocando o Gantt ao fundo; margens e quebras reorganizam o modal em telas menores.
 - `src/features/schedules/components/TaskDetailsModal.tsx`: a ilustração desenhada à mão foi removida em favor do asset do kit (`<img>` com `import.meta.env.BASE_URL`), e os elementos das argolas foram eliminados da marcação.
 
-**Verificação:** no navegador (app local) — os três assets carregam pelo caminho com a base do projeto (`/cronograma/assets/notebook/…`), as argolas ocupam 0–72 px da margem esquerda, a ilustração fica entre 86 e 198 px sem sobrepor o conteúdo (que começa em 210 px) e o selo de status aparece em azul "Em andamento" para a atividade *Planning*, igual ao desenho de referência. `npm run check` passa com 29 grupos de teste de domínio.
+**Verificação:** no navegador (app local) — os três assets carregam pelo caminho com a base do projeto (`/gantty/assets/notebook/…`), as argolas ocupam 0–72 px da margem esquerda, a ilustração fica entre 86 e 198 px sem sobrepor o conteúdo (que começa em 210 px) e o selo de status aparece em azul "Em andamento" para a atividade *Planning*, igual ao desenho de referência. `npm run check` passa com 29 grupos de teste de domínio.
 
 **Material de apoio:** `docs/preview-kit-caderno.png` (prévia do modal com o kit aplicado), `docs/comparacao-kit-caderno.png` (referência × modal ajustado) e `docs/comparacao-espiral.png` (argola do kit × argola metálica do modelo).
 

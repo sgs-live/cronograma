@@ -2,7 +2,7 @@
 
 Data: 30/12/2026. Continuidade da `proposta.md` (tela inicial no padrão browserMate).
 Mock de validação: `docs/mock-abas-cronograma.html` — abre pelo servidor de
-desenvolvimento em `/cronograma/docs/mock-abas-cronograma.html`. O mock roda com os
+desenvolvimento em `/gantty/docs/mock-abas-cronograma.html`. O mock roda com os
 **dados reais** dos três cronogramas (114 atividades, 36 dependências).
 
 ---

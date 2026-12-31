@@ -2,7 +2,7 @@
 
 ## Visão geral
 
-A aplicação é uma **SPA** (React + TypeScript + Vite) publicada como site estático no **GitHub Pages** sob o subdiretório `/cronograma/`. Não há servidor próprio: todo o acesso a dados é feito diretamente do frontend para o **Supabase** (Auth + PostgREST), com autorização garantida no PostgreSQL por **Row Level Security (RLS)**.
+A aplicação é uma **SPA** (React + TypeScript + Vite) publicada como site estático no **GitHub Pages** sob o subdiretório `/gantty/`. Não há servidor próprio: todo o acesso a dados é feito diretamente do frontend para o **Supabase** (Auth + PostgREST), com autorização garantida no PostgreSQL por **Row Level Security (RLS)**.
 
 Decisões arquiteturais centrais:
 
@@ -83,14 +83,14 @@ Decisões arquiteturais centrais:
 | `#/compositions/:compositionId` | Autenticado | Visualização integrada + painel de configuração (editores). Lazy-loaded. |
 | `*` | Qualquer | Redireciona para `#/`. |
 
-O uso de **HashRouter** garante funcionamento no GitHub Pages sem regras de reescrita (recarregar em qualquer rota continua funcionando). O `base` do Vite é `/cronograma/` (configurável por `VITE_BASE_PATH`).
+O uso de **HashRouter** garante funcionamento no GitHub Pages sem regras de reescrita (recarregar em qualquer rota continua funcionando). O `base` do Vite é `/gantty/` (configurável por `VITE_BASE_PATH`).
 
 ## Autenticação e sessão
 
 - `@supabase/supabase-js` com `persistSession`, `autoRefreshToken`, `detectSessionInUrl` e `flowType: 'pkce'`.
 - `AuthProvider` centraliza `session`, `user`, `profile`, `isLoading`, `isRecovery` e ações (`signIn`, `signOut`, `requestPasswordReset`, `updatePassword`).
 - O perfil é carregado de `gantt.profiles` sempre que o usuário autenticado muda (com guarda para não exibir perfil de outro usuário após troca de sessão).
-- **Recuperação de senha**: `resetPasswordForEmail` com `redirectTo = origin + base + '#/reset-password'`. O Supabase acrescenta `?code=...` antes do fragmento (`https://sgs-live.github.io/cronograma/?code=...` + `#/reset-password`); o `auth-js` lê os parâmetros da query, troca o código pela sessão (PKCE) usando o `code_verifier` salvo no armazenamento local. A página `ResetPasswordPage` exibe o formulário quando há sessão de recuperação, atualiza a senha (`updateUser`), encerra a sessão e orienta novo login; sem sessão, mostra “Link inválido ou expirado” com orientação de solicitar novo link no mesmo navegador.
+- **Recuperação de senha**: `resetPasswordForEmail` com `redirectTo = origin + base + '#/reset-password'`. O Supabase acrescenta `?code=...` antes do fragmento (`https://sgs-live.github.io/gantty/?code=...` + `#/reset-password`); o `auth-js` lê os parâmetros da query, troca o código pela sessão (PKCE) usando o `code_verifier` salvo no armazenamento local. A página `ResetPasswordPage` exibe o formulário quando há sessão de recuperação, atualiza a senha (`updateUser`), encerra a sessão e orienta novo login; sem sessão, mostra “Link inválido ou expirado” com orientação de solicitar novo link no mesmo navegador.
 - Erros comuns do Auth são traduzidos em `auth-errors.ts`.
 - A conta já existente no projeto compartilhado tem `disable_signup = true`; não há tela de cadastro.
 
@@ -142,7 +142,7 @@ O uso de **HashRouter** garante funcionamento no GitHub Pages sem regras de rees
 ### Cabeçalho do quadro (`AppShell` + `header-slots`)
 
 - **Duas linhas:** a linha 1 é a **informação do cronograma** (cabeçalho do aplicativo) e a linha 2 é a **barra de ferramentas**, dentro do cartão do quadro.
-- **Linha 1 — informação:** à esquerda, a seta de voltar, o **nome do cronograma em destaque** (dinâmico, no lugar da marca “Cronograma”, que fica nas demais telas) e o **status de salvamento com a data**. À direita, as ações (Descrição, Editar dados e **Compartilhar**, o único botão em destaque) e o usuário logado — avatar, nome e o rótulo **“Proprietário”**, só quando o usuário é o dono do cronograma.
+- **Linha 1 — informação:** à esquerda, a seta de voltar, o **nome do cronograma em destaque** (dinâmico, no lugar da marca “Gantty”, que fica nas demais telas) e o **status de salvamento com a data**. À direita, as ações (Descrição, Editar dados e **Compartilhar**, o único botão em destaque) e o usuário logado — avatar, nome e o rótulo **“Proprietário”**, só quando o usuário é o dono do cronograma.
 - **Linha 2 — barra de ferramentas**, nesta ordem: **criar e editar** (“Nova atividade”, “Subtarefa” e o grupo da seleção: número, nome, “Editar” e “Excluir”); **filtrar** (“Setor” e “Responsável”, com caixas de seleção, contador de marcados e “Limpar filtros” só quando há algo marcado); e, alinhados à direita, **visualizar** (“Dependências”, “Mostrar todas”, “Hoje”, os três botões da grade e o botão único de tela cheia).
 - **Grupo da seleção:** sem seleção, o grupo mostra “Nenhuma atividade selecionada” e desativa “Subtarefa”, “Editar” e “Excluir”. Com uma atividade (ou subtarefa) selecionada, mostra o número (quando há) e o nome, e “Editar” abre o editor da atividade escolhida.
 - **Slots do cabeçalho:** `HeaderSlotsProvider` (`src/components/layout/header-slots.tsx`) guarda quatro posições — `beforeBrand` (a seta de voltar), `replaceBrand` (o nome do cronograma, que substitui a marca do aplicativo), `beforeUser` (as ações) e `underUserName` (o papel, sob o nome do usuário). A tela do editor preenche as quatro com um efeito; as demais telas não preenchem nenhuma.

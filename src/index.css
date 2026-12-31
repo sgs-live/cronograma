@@ -4,6 +4,7 @@
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/figtree";
 @import "@fontsource-variable/inter";
+@import "@fontsource-variable/sora";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -3147,4 +3148,221 @@
 .bm-empty .bm-actions {
   margin-top: 18px;
 }
+
+/* =============================================================================
+ * Entrada do sistema (mock A do kit de marca).
+ *
+ * Fundo #081426 com grade vertical, cartao #102440, CTA #2f8fea e Sora.
+ * Estas regras ficam fora de qualquer camada do Tailwind: assim vencem as
+ * utilidades utilitarias sem depender da ordem de geracao.
+ * ========================================================================== */
+.gt-page {
+  position: relative;
+  min-height: 100svh;
+  overflow: hidden;
+  background-color: #081426;
+  background-image: repeating-linear-gradient(90deg, transparent 0 119px, rgba(255, 255, 255, .05) 119px 120px);
+  color: #eaf2ff;
+  font-family: 'Sora Variable', system-ui, sans-serif;
+}
+.gt-logo {
+  position: absolute;
+  top: 32px;
+  left: 40px;
+  z-index: 2;
+}
+.gt-hero {
+  position: absolute;
+  left: 40px;
+  top: 17%;
+  max-width: 44%;
+}
+.gt-headline {
+  margin: 0;
+  font-size: clamp(30px, 3.6vw, 48px);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+}
+.gt-sub {
+  margin: 14px 0 0;
+  font-size: 14px;
+  line-height: 1.6;
+  opacity: .65;
+}
+.gt-chart {
+  position: absolute;
+  inset: 52% 30% 8% 0;
+}
+.gt-bar {
+  position: absolute;
+  height: 14px;
+  border-radius: 9px;
+  background: var(--c);
+  transform-origin: left;
+  animation: gt-grow 1.1s cubic-bezier(.2, .8, .2, 1) both;
+}
+@keyframes gt-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+.gt-today {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 62%;
+  border-left: 2px dashed rgba(56, 189, 248, .67);
+}
+.gt-card-wrap {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 100svh;
+  padding: 40px 8vw 80px;
+}
+.gt-card {
+  width: 380px;
+  max-width: 100%;
+  display: grid;
+  gap: 20px;
+  padding: 34px;
+  border-radius: 20px;
+  background: rgba(16, 36, 64, .9);
+  border: 1px solid rgba(255, 255, 255, .12);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, .6);
+}
+.gt-card-title {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.gt-card-desc {
+  margin: -8px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  opacity: .65;
+}
+
+/* Formulario sobre o cartao escuro. */
+.gt-card [data-slot='input'] {
+  height: auto;
+  padding: 13px 14px;
+  border-radius: 10px;
+  border-color: rgba(127, 147, 179, .45);
+  background-color: transparent;
+  color: #eaf2ff;
+  font-size: 14px;
+}
+/* O preenchimento automatico do Chrome pinta o campo com a cor nativa do
+   navegador; o inset largo devolve a cor do cartao por cima dele. */
+.gt-card [data-slot='input']:-webkit-autofill,
+.gt-card [data-slot='input']:-webkit-autofill:hover,
+.gt-card [data-slot='input']:-webkit-autofill:focus {
+  -webkit-text-fill-color: #eaf2ff;
+  -webkit-box-shadow: 0 0 0px 1000px #0f223d inset;
+  caret-color: #eaf2ff;
+}
+.gt-card [data-slot='input']:focus-visible {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, .3);
+  outline: none;
+}
+.gt-card [data-slot='input']::placeholder {
+  color: rgba(127, 147, 179, .75);
+}
+.gt-card [data-slot='label'] {
+  color: #eaf2ff;
+  font-weight: 500;
+}
+.gt-card [data-slot='alert'] {
+  background: rgba(255, 255, 255, .05);
+  border-color: rgba(255, 255, 255, .12);
+  color: #eaf2ff;
+}
+.gt-card [data-slot='alert-description'] {
+  color: rgba(234, 242, 255, .75);
+}
+.gt-card .gt-error {
+  background: rgba(255, 154, 164, .08);
+  border-color: rgba(255, 154, 164, .35);
+  color: #ff9aa4;
+}
+.gt-card .gt-error [data-slot='alert-title'] {
+  color: #ff9aa4;
+}
+.gt-card .gt-error [data-slot='alert-description'] {
+  color: rgba(255, 154, 164, .85);
+}
+.gt-card [data-slot='button'] {
+  border-radius: 10px;
+  font-size: 14px;
+}
+.gt-card .gt-primary {
+  background: #2f8fea;
+  color: #fff;
+  font-weight: 600;
+  height: auto;
+  padding: 14px;
+  border: 0;
+}
+.gt-card .gt-primary:hover {
+  background: #359bf3;
+}
+.gt-card .gt-outline {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, .18);
+  color: #eaf2ff;
+}
+.gt-card .gt-outline:hover {
+  background: rgba(255, 255, 255, .06);
+}
+.gt-card .gt-ghost {
+  background: transparent;
+  color: #eaf2ff;
+}
+.gt-card .gt-ghost:hover {
+  background: rgba(255, 255, 255, .06);
+}
+.gt-card [data-slot='button']:focus-visible {
+  outline: 3px solid #38bdf8;
+  outline-offset: 1px;
+}
+.gt-eye {
+  color: rgba(234, 242, 255, .7);
+}
+.gt-eye:hover {
+  background: rgba(255, 255, 255, .08);
+  color: #eaf2ff;
+}
+.gt-note {
+  margin: 0;
+  text-align: center;
+  font-size: 12px;
+  opacity: .6;
+}
+
+@media (max-width: 860px) {
+  .gt-card-wrap {
+    justify-content: center;
+    padding: 90px 20px;
+  }
+  .gt-hero,
+  .gt-chart {
+    display: none;
+  }
+  .gt-logo {
+    left: 20px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gt-bar {
+    animation: none;
+  }
+}
+
 

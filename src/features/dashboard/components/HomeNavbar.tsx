@@ -1,4 +1,4 @@
-import { ChartGantt } from 'lucide-react'
+import { BRAND } from '@/components/brand/brand'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -28,10 +28,10 @@ export function HomeNavbar({ displayName, email, initials, onSignOut }: HomeNavb
       <div className="bm-brand">
         <div className="bm-brand-mark" aria-hidden="true">
           <span>
-            <ChartGantt />
+            <img src={BRAND.icon} alt="" width={22} height={22} />
           </span>
         </div>
-        <span className="bm-brand-name">Cronograma</span>
+        <span className="bm-brand-name">Gantty</span>
       </div>
 
       <DropdownMenu>

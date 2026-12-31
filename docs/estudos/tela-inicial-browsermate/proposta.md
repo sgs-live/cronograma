@@ -4,7 +4,7 @@ Data: 30/12/2026.
 Referência: `https://app.browsermate.io/processes` (browserMate — "Meus Agentes de Processo"),
 medida ao vivo no Chrome em 30/12/2026, viewport 1920 x 911.
 Mock de validação: `docs/mock-tela-inicial-browsermate.html` (abre pelo servidor de
-desenvolvimento em `/cronograma/docs/mock-tela-inicial-browsermate.html`).
+desenvolvimento em `/gantty/docs/mock-tela-inicial-browsermate.html`).
 Antecedente: o projeto `E:\Projetos\elfio` já aplicou o mesmo modelo ao Elfio Studio
 (`docs/ux/estudo-tela-inicial-browsermate.md`), com as medidas conferidas abaixo.
 
@@ -58,9 +58,9 @@ O BrowserMate não tem **nenhuma frase** na tela: tudo é ícone + rótulo curto
 
 ## 3. Mapa de tradução
 
-| browserMate | Cronograma | Observação |
+| browserMate | Gantty | Observação |
 |---|---|---|
-| Navbar + anel + wordmark | Marca `BrandMark` no anel cônico animado, nome "Cronograma" em gradiente | o `BrandMark` atual (quadrado azul) passa a ficar dentro do anel |
+| Navbar + anel + wordmark | Marca `BrandMark` no anel cônico animado, nome "Gantty" em gradiente | o `BrandMark` atual (quadrado azul) passa a ficar dentro do anel |
 | Botão redondo "?" | **(removido)** | ver seção 7 |
 | CTA "Criar Novo Agente" | **(removido)** | a criação de cronograma mora no rail |
 | Rail 80 px | Cronogramas / Composições / Compartilhados / (separador) / Novo cronograma / Nova composição | o avatar do rodapé foi para a navbar |

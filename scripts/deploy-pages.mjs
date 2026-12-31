@@ -1,5 +1,5 @@
 /**
- * Publica o build do Cronograma no GitHub Pages sem depender do Actions.
+ * Publica o build do Gantty no GitHub Pages sem depender do Actions.
  *
  * O Pages deste repositorio pode ser servido a partir de uma branch
  * ("build_type: legacy"): o conteudo de dist/ vira a raiz da branch
@@ -41,7 +41,7 @@ console.log('[deploy] build')
 run(npm, ['run', 'build'], { shell: process.platform === 'win32' })
 
 // Indice e work tree separados: nada da arvore de trabalho e alterado.
-const index = join(mkdtempSync(join(tmpdir(), 'cronograma-pages-')), 'index')
+const index = join(mkdtempSync(join(tmpdir(), 'gantty-pages-')), 'index')
 const env = { ...process.env, GIT_INDEX_FILE: index, GIT_WORK_TREE: dist }
 
 console.log('[deploy] monta a arvore de ' + dist)
@@ -57,7 +57,7 @@ capture('git', ['update-index', '--add', '--cacheinfo', '100644,' + nojekyll + '
 
 const tree = capture('git', ['write-tree'], { env })
 const head = capture('git', ['rev-parse', 'HEAD'], { env })
-const message = 'deploy: publica o build do Cronograma\n\nOrigem: ' + head
+const message = 'deploy: publica o build do Gantty\n\nOrigem: ' + head
 const commit = capture('git', ['commit-tree', tree, '-m', message], { env })
 
 console.log('[deploy] envia para origin/' + branch)

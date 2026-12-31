@@ -1,9 +1,9 @@
-# Cronograma — Plataforma de Cronogramas Gantt
+# Gantty — Plataforma de Cronogramas Gantt
 
 SPA para criação, edição, visualização, compartilhamento e composição de cronogramas no formato Gantt.
 
-- **Produção:** https://sgs-live.github.io/cronograma/
-- **Repositório:** https://github.com/sgs-live/cronograma
+- **Produção:** https://sgs-live.github.io/gantty/
+- **Repositório:** https://github.com/sgs-live/gantty
 - **Backend:** Supabase — projeto `rdkvvigjmowtvhxqlrnp` (schema dedicado `gantt`)
 - **Status:** Fase 9 (modal de detalhes com anotações + refinamento visual do caderno) implementada
 
@@ -48,7 +48,7 @@ Requisitos: Node.js 22+ e npm.
 ```bash
 npm install
 cp .env.example .env.local   # preencha as variáveis locais
-npm run dev                  # http://localhost:5173/cronograma/
+npm run dev                  # http://localhost:5173/gantty/
 ```
 
 ### Scripts
@@ -68,7 +68,7 @@ npm run dev                  # http://localhost:5173/cronograma/
 |---|---|
 | `VITE_SUPABASE_URL` | URL do projeto Supabase (`https://rdkvvigjmowtvhxqlrnp.supabase.co`) |
 | `VITE_SUPABASE_ANON_KEY` | Chave pública (`anon`/publishable). **Nunca use `service_role` no frontend.** |
-| `VITE_BASE_PATH` | Caminho base de publicação (padrão `/cronograma/`) |
+| `VITE_BASE_PATH` | Caminho base de publicação (padrão `/gantty/`) |
 
 Localmente use `.env.local` (não versionado). No GitHub Actions, as duas primeiras vêm de *Repository variables* (`vars.VITE_SUPABASE_URL` e `vars.VITE_SUPABASE_ANON_KEY`). Observação: neste projeto a chave no formato legado `anon` foi a que o gateway do projeto aceitou; a chave `sb_publishable_...` retornada pelo CLI foi rejeitada (401) e não é usada.
 

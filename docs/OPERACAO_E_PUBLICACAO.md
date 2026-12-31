@@ -4,22 +4,22 @@
 
 | Item | Valor |
 |---|---|
-| Repositório | `https://github.com/sgs-live/cronograma` (público, branch `main`) |
-| Produção | `https://sgs-live.github.io/cronograma/` (GitHub Pages, HTTPS forçado) |
+| Repositório | `https://github.com/sgs-live/gantty` (público, branch `main`) |
+| Produção | `https://sgs-live.github.io/gantty/` (GitHub Pages, HTTPS forçado) |
 | Conta GitHub | `sgs-live` (tipo User; `sgs-live.github.io` é o domínio Pages da conta) |
 | Projeto Supabase | `rdkvvigjmowtvhxqlrnp` (compartilhado; schema `gantt`) |
-| Local | `http://localhost:5173/cronograma/` (Vite dev) |
+| Local | `http://localhost:5173/gantty/` (Vite dev) |
 
 ## Publicação (GitHub Pages + Actions)
 
 O workflow `.github/workflows/deploy.yml` é disparado em `push` para `main` (e manualmente via `workflow_dispatch`):
 
 1. `actions/checkout@v4` → `actions/setup-node@v4` (Node 22 com cache npm).
-2. `npm ci` → `npm run build` com `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (Repository variables) e `VITE_BASE_PATH=/cronograma/`.
+2. `npm ci` → `npm run build` com `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (Repository variables) e `VITE_BASE_PATH=/gantty/`.
 3. `actions/configure-pages@v5` → `actions/upload-pages-artifact@v3` (`dist`) → `actions/deploy-pages@v4`.
 4. Permissões do workflow: `contents: read`, `pages: write`, `id-token: write`; ambiente `github-pages`; concorrência única (`group: pages`).
 
-Configuração do repositório: Pages com origem **GitHub Actions** (aplicada via API `POST /repos/sgs-live/cronograma/pages -f build_type=workflow`).
+Configuração do repositório: Pages com origem **GitHub Actions** (aplicada via API `POST /repos/sgs-live/gantty/pages -f build_type=workflow`).
 
 Variáveis do repositório:
 
@@ -36,12 +36,12 @@ Observações:
 ### Verificação de um deploy
 
 ```bash
-gh run list --repo sgs-live/cronograma --limit 1
-gh run watch <RUN_ID> --repo sgs-live/cronograma --exit-status
-curl -s -o /dev/null -w '%{http_code}' https://sgs-live.github.io/cronograma/
+gh run list --repo sgs-live/gantty --limit 1
+gh run watch <RUN_ID> --repo sgs-live/gantty --exit-status
+curl -s -o /dev/null -w '%{http_code}' https://sgs-live.github.io/gantty/
 ```
 
-O site é estático; o `index.html` referencia `/cronograma/assets/index-*.js` e CSS, e as telas de cronograma/composição são chunks lazy (`SchedulePage-*.js`, `CompositionPage-*.js`, `tasks-*.js` / `tasks-*.css`). Como o roteamento é por hash (`#/…`), não é necessária configuração de fallback 404.
+O site é estático; o `index.html` referencia `/gantty/assets/index-*.js` e CSS, e as telas de cronograma/composição são chunks lazy (`SchedulePage-*.js`, `CompositionPage-*.js`, `tasks-*.js` / `tasks-*.css`). Como o roteamento é por hash (`#/…`), não é necessária configuração de fallback 404.
 
 ### Rollback
 
@@ -67,8 +67,8 @@ Alterado via `PATCH /v1/projects/rdkvvigjmowtvhxqlrnp/postgrest` acrescentando `
 
 | Configuração | Valor |
 |---|---|
-| Site URL (`site_url`) | `https://sgs-live.github.io/cronograma/` |
-| Redirect URLs (`uri_allow_list`) | `https://sgs-live.github.io/cronograma/**, http://localhost:5173/**` |
+| Site URL (`site_url`) | `https://sgs-live.github.io/gantty/` |
+| Redirect URLs (`uri_allow_list`) | `https://sgs-live.github.io/gantty/**, http://localhost:5173/**` |
 | Cadastro público (`disable_signup`) | `true` (mantido) |
 | Login por e-mail/senha | habilitado |
 
@@ -78,7 +78,7 @@ Aplicado via `PATCH /v1/projects/<ref>/config/auth` preservando as demais config
 
 1. Usuário informa o e-mail em `#/forgot-password` → `supabase.auth.resetPasswordForEmail(email, { redirectTo: origin + base + '#/reset-password' })`.
 2. O Supabase envia o e-mail (depende do SMTP configurado no projeto; `external_email_enabled = true`).
-3. O link redireciona para `https://sgs-live.github.io/cronograma/?code=…` com o fragmento `#/reset-password`. O `supabase-js` (PKCE + `detectSessionInUrl`) troca o código pela sessão usando o `code_verifier` salvo no `localStorage` do navegador que solicitou.
+3. O link redireciona para `https://sgs-live.github.io/gantty/?code=…` com o fragmento `#/reset-password`. O `supabase-js` (PKCE + `detectSessionInUrl`) troca o código pela sessão usando o `code_verifier` salvo no `localStorage` do navegador que solicitou.
 4. `ResetPasswordPage` valida a nova senha (mínimo 6 caracteres, confirmação), chama `updateUser({ password })`, encerra a sessão e orienta o login; links inválidos/expirados exibem mensagem com orientação de solicitar novo link no mesmo navegador.
 
 Checklist de validação manual (requer acesso a uma caixa de entrada cadastrada): solicitar o link, abrir no mesmo navegador, definir nova senha e entrar com ela. Se o e-mail não chegar, conferir SMTP/limites no painel do Supabase (configuração do projeto compartilhado).
