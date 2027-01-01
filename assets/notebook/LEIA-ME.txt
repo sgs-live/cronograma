@@ -1,0 +1,25 @@
+# Kit visual — modal de atividade em formato de caderno
+
+Arquivos (public/assets/notebook/):
+- espiral-unidade.svg: uma volta da espiral de arame (120x48 px). O arame entra pelo
+  furo preto da folha. Repetir verticalmente na encadernação
+  (background-repeat: repeat-y) mantendo a proporcao (ex.: 92px 37px).
+  O furo fica sobre a folha: a espinha precisa de z-index acima da folha.
+- caneta-tinteiro.svg: pena com a haste dentro do tinteiro (viewBox 500x770 px;
+  250x385 px). Decoracao absoluta no rodape esquerdo, opacidade baixa e
+  pointer-events: none.
+- textura-papel.svg: papel marfim com grao e manchas suaves, tile 320x320 px.
+- preview.html: pagina de composicao (espinha + folha + caneta) para conferencia.
+
+Integração no modal:
+1. .tdm-modal  -> padding-left: 64px: faixa da encadernacao fora da folha.
+2. .tdm-spine  -> background-image: url('/assets/notebook/espiral-unidade.svg'),
+   background-size: 92px 37px, background-repeat: repeat-y, z-index: 2.
+3. .tdm-body   -> background-color: #f7f4ec + background-image:
+   url('/assets/notebook/textura-papel.svg'), background-size: 320px 320px.
+4. .tdm-quill  -> <img src=.../caneta-tinteiro.svg> com object-fit: contain
+   (132px x 203px no rodape esquerdo).
+
+Os SVGs tem fundo transparente, exceto a textura de papel.
+pena-tinteiro.svg, espiral-metalica.svg e espiral-argola.svg (versoes anteriores)
+nao sao mais referenciados.
