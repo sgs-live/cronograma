@@ -755,12 +755,29 @@
   justify-content: center;
   width: 44px;
   height: 20px;
+  padding: 0;
+  border: none;
   border-radius: 4px;
   color: #1b1240;
+  font-family: inherit;
   font-size: 11px;
   font-weight: 700;
   line-height: 1;
   white-space: nowrap;
+}
+
+/* A etiqueta de data vira alcinha quando o quadro esta armado: e por
+   ela que se arrasta uma ponta so (o inicio ou o fim). */
+.cg-guide-label--handle {
+  pointer-events: auto;
+  cursor: ew-resize;
+  touch-action: none;
+  /* O realce mostra que a etiqueta e a alcinha do arraste. */
+  box-shadow: 0 0 0 1px rgba(27, 18, 64, 0.35);
+}
+
+.cg-guide-label--handle:hover {
+  filter: brightness(1.08);
 }
 
 

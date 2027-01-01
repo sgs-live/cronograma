@@ -6,7 +6,7 @@ import {
   compositionParentIds,
   compositionTaskId,
 } from '../src/features/compositions/board/compositionDataset'
-import { applyIndentTask, applyMovePeriod, applyMoveTask, applyReparentTask, applyResizePeriod, collectSubtreeIds, computeEffectiveProgress, computeEffectiveRanges, listParentCandidates, nextPosition, planTaskDeletion, siblingPosition, sortTasksParentsFirst } from '../src/domain/tasks'
+import { applyAdjustEdgePeriod, applyIndentTask, applyMovePeriod, applyMoveTask, applyReparentTask, applyResizePeriod, collectSubtreeIds, computeEffectiveProgress, computeEffectiveRanges, listParentCandidates, nextPosition, planTaskDeletion, siblingPosition, sortTasksParentsFirst } from '../src/domain/tasks'
 import { NEUTRAL_TASK_COLOR } from '../src/domain/colors'
 import {
   alignDatesToPredecessors,
@@ -657,6 +657,78 @@ check('linha do tempo: redimensionar altera o período próprio da atividade', (
   const invalid = applyResizePeriod(boardTasks, 'b1a', '2026-01-25', '2026-01-10')
   assert.equal(invalid.changed[0].start_date, '2026-01-10')
   assert.equal(invalid.changed[0].end_date, '2026-01-25')
+})
+
+check('linha do tempo: ajustar o início mexe só na ponta do começo', () => {
+  const { changed } = applyAdjustEdgePeriod(boardTasks, 'b1', 'start', '2026-01-10')
+  const byId = new Map(changed.map((task) => [task.id, task]))
+  // O começo do período efetivo é o da tarefa e o da primeira subtarefa:
+  // as duas andam, porque as duas o definem.
+  assert.equal(byId.get('b1')!.start_date, '2026-01-10')
+  assert.equal(byId.get('b1a')!.start_date, '2026-01-10')
+  // A outra ponta fica como estava.
+  assert.equal(byId.get('b1')!.end_date, '2026-02-10')
+  assert.equal(byId.get('b1a')!.end_date, '2026-01-20')
+  // A subtarefa seguinte não entra na conta.
+  assert.equal(byId.has('b1b'), false)
+})
+
+check('linha do tempo: ajustar o fim mexe só na ponta do fim', () => {
+  const { changed } = applyAdjustEdgePeriod(boardTasks, 'b1', 'end', '2026-02-15')
+  const byId = new Map(changed.map((task) => [task.id, task]))
+  assert.equal(byId.get('b1')!.end_date, '2026-02-15')
+  assert.equal(byId.get('b1b')!.end_date, '2026-02-15')
+  // O começo fica como estava.
+  assert.equal(byId.get('b1')!.start_date, '2026-01-05')
+  assert.equal(byId.get('b1b')!.start_date, '2026-01-21')
+  assert.equal(byId.has('b1a'), false)
+})
+
+check('linha do tempo: a ponta ajustada não passa da atividade vizinha', () => {
+  // O começo de b1 não passa do começo da subtarefa seguinte (21/01).
+  const start = applyAdjustEdgePeriod(boardTasks, 'b1', 'start', '2026-01-25')
+  const byStart = new Map(start.changed.map((task) => [task.id, task]))
+  assert.equal(byStart.get('b1')!.start_date, '2026-01-21')
+  // E a subtarefa que define o começo não vira um período invertido.
+  assert.equal(byStart.get('b1a')!.start_date, '2026-01-20')
+
+  // O fim de b1 não passa do fim da subtarefa anterior (20/01).
+  const end = applyAdjustEdgePeriod(boardTasks, 'b1', 'end', '2026-01-15')
+  const byEnd = new Map(end.changed.map((task) => [task.id, task]))
+  assert.equal(byEnd.get('b1')!.end_date, '2026-01-20')
+})
+
+check('linha do tempo: a borda do período pertence a quem a define', () => {
+  // O pai começa depois da filha: quem define o começo do período efetivo
+  // é a filha, e é ela que se move.
+  const tree: TaskRow[] = [
+    baseTask({ id: 'p', name: 'Tarefa', start_date: '2026-01-10', end_date: '2026-01-20' }),
+    baseTask({ id: 'c', parent_id: 'p', name: 'Subtarefa', start_date: '2026-01-05', end_date: '2026-01-15' }),
+  ]
+  const { changed } = applyAdjustEdgePeriod(tree, 'p', 'start', '2026-01-02')
+  const byId = new Map(changed.map((task) => [task.id, task]))
+  assert.equal(byId.get('c')!.start_date, '2026-01-02')
+  // O período próprio do pai não é mexido.
+  assert.equal(byId.has('p'), false)
+})
+
+check('linha do tempo: o marco anda com uma data só', () => {
+  const tree: TaskRow[] = [
+    baseTask({
+      id: 'm',
+      name: 'Marco',
+      start_date: '2026-01-05',
+      end_date: '2026-01-05',
+      is_milestone: true,
+    }),
+  ]
+  const start = applyAdjustEdgePeriod(tree, 'm', 'start', '2026-01-10')
+  assert.equal(start.changed[0].start_date, '2026-01-10')
+  assert.equal(start.changed[0].end_date, '2026-01-10')
+
+  const end = applyAdjustEdgePeriod(tree, 'm', 'end', '2026-01-12')
+  assert.equal(end.changed[0].start_date, '2026-01-12')
+  assert.equal(end.changed[0].end_date, '2026-01-12')
 })
 // ---------- Posição e numeração ----------
 check('numeração: o número segue a posição, não a ordem de criação', () => {

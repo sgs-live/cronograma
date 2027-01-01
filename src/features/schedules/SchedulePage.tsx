@@ -50,6 +50,7 @@ import {
   type TimelineLevel,
 } from '@/domain/timeline'
 import {
+  applyAdjustEdgePeriod,
   applyMovePeriod,
   applyMoveTask,
   applyReparentTask,
@@ -519,6 +520,24 @@ export function SchedulePage() {
       const { changed } = applyResizePeriod(current, taskId, start, end)
       if (changed.length === 0) return
       replaceTasks(current.map((task) => (task.id === taskId ? changed[0] : task)))
+      autosave.markTasksUpsert(changed)
+    },
+    [autosave, replaceTasks],
+  )
+
+  /**
+   * Move só uma das pontas do período (o início ou o fim).
+   *
+   * É o que as etiquetas de data do quadro armado fazem: arrastar a
+   * etiqueta do início mexe só no começo, a do fim só no fim.
+   */
+  const handleAdjustEdge = useCallback(
+    (taskId: string, edge: 'start' | 'end', date: string) => {
+      const current = tasksRef.current
+      const { changed } = applyAdjustEdgePeriod(current, taskId, edge, date)
+      if (changed.length === 0) return
+      const byId = new Map(changed.map((task) => [task.id, task]))
+      replaceTasks(current.map((task) => byId.get(task.id) ?? task))
       autosave.markTasksUpsert(changed)
     },
     [autosave, replaceTasks],
@@ -1088,6 +1107,7 @@ export function SchedulePage() {
             canCollapseAll={canCollapseAll}
             onMove={handleMove}
             onResize={handleResize}
+            onAdjustEdge={handleAdjustEdge}
             onOpenDetails={openDetails}
           />
           {tasks.length === 0 || (filteredTaskIds !== null && boardRows.length === 0) ? (

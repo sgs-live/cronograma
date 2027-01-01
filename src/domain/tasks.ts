@@ -584,6 +584,91 @@ export function applyMovePeriod(
   return { changed }
 }
 
+/** Qual das pontas do período é movida. */
+export type PeriodEdge = 'start' | 'end'
+
+/**
+ * Move uma das pontas do período efetivo de uma atividade.
+ *
+ * A borda da barra pertence a quem a define: a própria atividade ou uma
+ * das suas descendentes (a que começa primeiro, ou a que termina por
+ * último). Só essa borda se move — a outra ponta do período fica como
+ * estava, e as atividades que não a definem não se mexem.
+ *
+ * Quando a borda é de uma descendente (a atividade começa antes dos
+ * filhos), mover a borda também move a atividade dona, para que a barra
+ * continue mostrando o período pedido. E a ponta nunca passa da outra
+ * ponta de quem a define: a atividade dona continua com um período
+ * coerente.
+ */
+export function applyAdjustEdgePeriod(
+  allTasks: TaskRow[],
+  taskId: string,
+  edge: PeriodEdge,
+  date: string,
+): PeriodChange {
+  const range = computeEffectiveRanges(allTasks).get(taskId)
+  if (!range || !range.start || !range.end) return { changed: [] }
+  const subtree = collectSubtreeIds(allTasks, [taskId])
+  const members = allTasks.filter((task) => subtree.has(task.id))
+  const edgeDate = edge === 'start' ? range.start : range.end
+  // Quem segura a borda: as atividades da subárvore cuja data de borda é a
+  // própria borda do período efetivo.
+  const owners = members.filter(
+    (task) => (edge === 'start' ? task.start_date : task.end_date) === edgeDate,
+  )
+  if (owners.length === 0) return { changed: [] }
+  // A borda não passa da próxima atividade da subárvore (a que está logo
+  // depois dela): o período efetivo do grupo é a união dos períodos.
+  const others = members.filter(
+    (task) => !owners.includes(task) && (edge === 'start' ? task.start_date : task.end_date),
+  )
+  let target = date
+  if (edge === 'start') {
+    const next = others
+      .map((task) => task.start_date)
+      .filter((value): value is string => Boolean(value))
+      .sort()
+    if (next.length > 0 && target > next[0]) target = next[0]
+  } else {
+    const next = others
+      .map((task) => task.end_date)
+      .filter((value): value is string => Boolean(value))
+      .sort()
+    .reverse()
+    if (next.length > 0 && target < next[0]) target = next[0]
+  }
+  const changed: TaskRow[] = []
+  for (const owner of owners) {
+    const next: TaskRow = { ...owner }
+    if (edge === 'start') {
+      if (!owner.start_date) continue
+      if (owner.is_milestone) {
+        // O marco tem uma data só: as duas pontas andam juntas.
+        next.start_date = target
+        next.end_date = target
+      } else {
+        // A ponta não passa da outra ponta de quem a define.
+        const limit = owner.end_date && owner.end_date < target ? owner.end_date : target
+        next.start_date = limit
+      }
+    } else {
+      if (!owner.end_date) continue
+      if (owner.is_milestone) {
+        // O marco tem uma data só: as duas pontas andam juntas.
+        next.start_date = target
+        next.end_date = target
+      } else {
+        const limit = owner.start_date && owner.start_date > target ? owner.start_date : target
+        next.end_date = limit
+      }
+    }
+    if (next.start_date === owner.start_date && next.end_date === owner.end_date) continue
+    changed.push(next)
+  }
+  return { changed }
+}
+
 /**
  * Redimensiona a atividade: o período próprio passa a ser o informado.
  * O período efetivo continua sendo a união com as subtarefas.

@@ -768,6 +768,7 @@ export function CompositionPage() {
                 canCollapseAll={canCollapseAll}
                 onMove={() => {}}
                 onResize={() => {}}
+                onAdjustEdge={() => {}}
                 onOpenDetails={openDetails}
               />
               {boardRows.length === 0 ? (

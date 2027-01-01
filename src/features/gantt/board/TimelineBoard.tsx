@@ -180,6 +180,11 @@ export interface TimelineBoardProps {
   onMove: (id: string, start: string, end: string) => void
   /** Redimensiona o período da atividade. */
   onResize: (id: string, start: string, end: string) => void
+  /**
+   * Move uma das pontas do período (o início ou o fim), sem mexer na
+   * outra. É o que as etiquetas de data do quadro armado fazem.
+   */
+  onAdjustEdge: (id: string, edge: 'start' | 'end', date: string) => void
   /** Abre a folha de caderno da atividade (dois cliques no chip ou no nome). */
   onOpenDetails: (id: string) => void
   /** Título da coluna de atividades (na composição: "Cronogramas/Atividades"). */
@@ -264,7 +269,15 @@ const GUIDE_LABEL_TOP = MONTH_HEADER_HEIGHT + (WEEK_HEADER_HEIGHT - GUIDE_LABEL_
 /** Topo da linha tracejada: logo abaixo da etiqueta. */
 const GUIDE_LINE_TOP = GUIDE_LABEL_TOP + GUIDE_LABEL_HEIGHT
 
-type DragMode = 'move' | 'resize-start' | 'resize-end'
+/**
+ * Os modos de arraste:
+ *
+ * - `move`: arrasta a barra e leva as duas datas juntas;
+ * - `resize-start`/`resize-end`: os punhos da subtarefa;
+ * - `adjust-start`/`adjust-end`: as etiquetas de data do quadro armado —
+ *   cada uma mexe numa ponta só, sem mexer na outra.
+ */
+type DragMode = 'move' | 'resize-start' | 'resize-end' | 'adjust-start' | 'adjust-end'
 
 interface DragState {
   mode: DragMode
@@ -350,11 +363,17 @@ export function TimelineBoard(props: TimelineBoardProps) {
   const holdTimerRef = useRef<number | null>(null)
   // Marca que o chip foi segurado (e nao apenas clicado).
   const holdRef = useRef(false)
-  // Linhas-guia de data visíveis enquanto a barra é arrastada.
-  const [guidesVisible, setGuidesVisible] = useState(false)
+  /**
+   * O chip em modo de edição de datas.
+   *
+   * O modo liga quando o chip é segurado (as linhas-guia aparecem) e
+   * **fica ligado depois de soltar o mouse**: é o que permite arrastar o
+   * início e o fim um de cada vez. Só o Esc desliga.
+   */
+  const [armedId, setArmedId] = useState<string | null>(null)
+  const armedRef = useRef<string | null>(null)
   // Rolagem do quadro: as linhas-guia acompanham o conteúdo visível.
   const [scrollPos, setScrollPos] = useState({ left: 0, top: 0 })
-  const guidesVisibleRef = useRef(false)
   // A pilha de janelas: a linha do tempo, um mês, uma semana. A pilha é o
   // caminho de volta (cada nível empilha o anterior).
   const [windows, setWindows] = useState<TimelineWindow[]>([{ level: 'months', key: null }])
@@ -427,6 +446,9 @@ export function TimelineBoard(props: TimelineBoardProps) {
    */
   const selectFromList = useCallback(
     (id: string) => {
+      // Com o quadro armado, a lista de atividades fica de fora: o modo de
+      // edicao de datas tem prioridade sobre a selecao.
+      if (armedRef.current) return
       // O grafico e alinhado com a coluna no momento do clique: a atividade
       // escolhida passa a ficar na mesma altura dos dois lados.
       alignChartToColumn()
@@ -467,10 +489,10 @@ export function TimelineBoard(props: TimelineBoardProps) {
     return () => cancelAnimationFrame(frame)
   }, [transition])
 
-  // Espelho do estado das linhas-guia para o handler de rolagem.
+  // Espelho do estado do quadro armado para o handler de rolagem.
   useEffect(() => {
-    guidesVisibleRef.current = guidesVisible
-  }, [guidesVisible])
+    armedRef.current = armedId
+  }, [armedId])
 
   // Mede a área disponível: o quadro ocupa todo o espaço da tela e o que
   // sobra vira rolagem (horizontal nos meses, vertical nas linhas).
@@ -825,8 +847,11 @@ export function TimelineBoard(props: TimelineBoardProps) {
    * efetivo da linha, ou seja, exatamente o que sera gravado.
    */
   const guides = useMemo(() => {
-    if (!guidesVisible || !drag || drag.mode !== 'move') return null
-    const box = boxById.get(drag.taskId)
+    // As linhas-guia ficam à vista quando o chip está armado (o estado
+    // sobrevive ao soltar o mouse) ou enquanto ele é arrastado.
+    const targetId = armedId ?? (drag && drag.mode === 'move' ? drag.taskId : null)
+    if (!targetId) return null
+    const box = boxById.get(targetId)
     if (!box || !box.row.start || !box.row.end) return null
     const startX = SIDE_COLUMN_WIDTH + box.x - scrollPos.left
     const endX = SIDE_COLUMN_WIDTH + box.x + box.width - scrollPos.left
@@ -836,6 +861,7 @@ export function TimelineBoard(props: TimelineBoardProps) {
     const gap = GUIDE_LABEL_WIDTH + 6
     const push = distance < gap ? (gap - distance) / 2 : 0
     return {
+      taskId: targetId,
       startX,
       endX,
       barY,
@@ -845,7 +871,7 @@ export function TimelineBoard(props: TimelineBoardProps) {
       endLabel: formatDayMonthBR(box.row.end),
       tint: softTintColor(box.row.groupColor),
     }
-  }, [boxById, drag, guidesVisible, scrollPos])
+  }, [armedId, boxById, drag, scrollPos])
 
   const pointerPosition = useCallback((event: PointerEvent | React.PointerEvent): { x: number; y: number } => {
     const svg = canvasRef.current
@@ -862,18 +888,36 @@ export function TimelineBoard(props: TimelineBoardProps) {
   }, [])
 
   /**
+   * Liga o modo de edição de datas do chip.
+   *
+   * O modo fica ligado depois de soltar o mouse: enquanto ele valer, só
+   * a pontas de data do chip respondem (as etiquetas de início e de fim).
+   * O Esc desliga.
+   */
+  const arm = useCallback((taskId: string) => {
+    armedRef.current = taskId
+    setArmedId(taskId)
+  }, [])
+
+  /** Desliga o modo de edição de datas. */
+  const disarm = useCallback(() => {
+    armedRef.current = null
+    setArmedId(null)
+  }, [])
+
+  /**
    * Segurar o chip mostra as linhas-guia de data. Um clique rapido nao
    * segura o bastante e mantem o comportamento de sempre.
    */
-  const startHold = useCallback(() => {
+  const startHold = useCallback((taskId: string) => {
     if (holdTimerRef.current !== null) return
     holdTimerRef.current = window.setTimeout(() => {
       holdTimerRef.current = null
       holdRef.current = true
-      setGuidesVisible(true)
+      arm(taskId)
       syncScroll()
     }, HOLD_DELAY_MS)
-  }, [syncScroll])
+  }, [arm, syncScroll])
 
   const clearHold = useCallback(() => {
     if (holdTimerRef.current !== null) {
@@ -901,10 +945,60 @@ export function TimelineBoard(props: TimelineBoardProps) {
       dragRef.current = state
       setDrag(state)
       // Segurar o chip mostra as linhas-guia de data.
-      if (mode === 'move') startHold()
+      if (mode === 'move') startHold(box.id)
       event.preventDefault()
     },
     [pointerPosition, readonly, startHold],
+  )
+
+  /**
+   * O chip armado trava o resto do quadro: com o modo de edicao de datas
+   * ligado, so as pontas do chip selecionado respondem ao ponteiro.
+   *
+   * O `id` e a peca clicada: quando ela e o proprio chip armado, o
+   * arraste do corpo da barra continua valendo.
+   */
+  const isBlockedByArm = useCallback((id?: string) => {
+    const armed = armedRef.current
+    if (!armed) return false
+    return armed !== id
+  }, [])
+
+  /**
+   * Comeca o arraste de uma ponta do periodo.
+   *
+   * A etiqueta de data e uma peca HTML sobre o SVG: por isso quem captura
+   * o ponteiro e a etiqueta, e e ela que repassa o movimento ao quadro.
+   */
+  const beginEdgeDrag = useCallback(
+    (edge: 'start' | 'end', event: React.PointerEvent) => {
+      if (readonly) return
+      const taskId = armedRef.current
+      if (!taskId) return
+      // Duas pontas ao mesmo tempo nao fazem sentido: so um arraste vale.
+      if (dragRef.current) return
+      const box = boxById.get(taskId)
+      if (!box || !box.row.start || !box.row.end) return
+      const position = pointerPosition(event)
+      const state: DragState = {
+        mode: edge === 'start' ? 'adjust-start' : 'adjust-end',
+        taskId,
+        wasSelected: true,
+        originX: position.x,
+        originY: position.y,
+        start: box.row.start,
+        end: box.row.end,
+        pointerX: position.x,
+        pointerY: position.y,
+      }
+      dragRef.current = state
+      setDrag(state)
+      event.preventDefault()
+      event.stopPropagation()
+      // A captura fica com a etiqueta: o ponteiro pode sair dela.
+      event.currentTarget.setPointerCapture(event.pointerId)
+    },
+    [boxById, pointerPosition, readonly],
   )
 
   const handlePointerMove = useCallback(
@@ -925,7 +1019,7 @@ export function TimelineBoard(props: TimelineBoardProps) {
         const movedY = Math.abs(position.y - state.originY)
         if (movedX > DRAG_THRESHOLD_PX || movedY > DRAG_THRESHOLD_PX) {
           holdRef.current = true
-          setGuidesVisible(true)
+          arm(state.taskId)
           syncScroll()
         }
       }
@@ -936,9 +1030,14 @@ export function TimelineBoard(props: TimelineBoardProps) {
         props.onResize(state.taskId, dateFromDayIndex(dayIndex(state.start) + days), state.end)
       } else if (state.mode === 'resize-end') {
         props.onResize(state.taskId, state.start, dateFromDayIndex(dayIndex(state.end) + days))
+      } else if (state.mode === 'adjust-start') {
+        // Só a ponta de início se mexe: a outra ponta fica como estava.
+        props.onAdjustEdge(state.taskId, 'start', dateFromDayIndex(dayIndex(state.start) + days))
+      } else if (state.mode === 'adjust-end') {
+        props.onAdjustEdge(state.taskId, 'end', dateFromDayIndex(dayIndex(state.end) + days))
       }
     },
-    [camera.k, pointerPosition, props, scale, syncScroll],
+    [arm, camera.k, pointerPosition, props, scale, syncScroll],
   )
 
   const handlePointerUp = useCallback(
@@ -948,9 +1047,26 @@ export function TimelineBoard(props: TimelineBoardProps) {
       const wasHeld = holdRef.current
       dragRef.current = null
       setDrag(null)
-      setGuidesVisible(false)
       clearHold()
       if (!state) return
+
+      // O arraste de uma ponta termina junto com o arraste: a etiqueta
+      // continua ao alcance do ponteiro, mas o arrasto em si já acabou.
+      if (state.mode === 'adjust-start' || state.mode === 'adjust-end') return
+
+      // O chip armado continua armado depois de soltar o mouse: e o que
+      // permite mexer numa ponta so. Sem isso, o estado sumiria junto
+      // com o ponteiro.
+      if (state.mode === 'move' && wasHeld) {
+        arm(state.taskId)
+        return
+      }
+
+      // Com o quadro armado, o clique no chip nao desarma nem abre os
+      // detalhes: o overlay deixa passar so o arraste das pontas.
+      if (armedRef.current) return
+
+      disarm()
 
       // Clique no chip (sem segurar e sem arrasto): abre os detalhes.
       if (state.mode === 'move') {
@@ -973,7 +1089,7 @@ export function TimelineBoard(props: TimelineBoardProps) {
       }
 
     },
-    [alignColumnToChart, clearHold, noteClick, props],
+    [alignColumnToChart, arm, clearHold, disarm, noteClick, props],
   )
 
   /**
@@ -984,23 +1100,25 @@ export function TimelineBoard(props: TimelineBoardProps) {
     const state = dragRef.current
     dragRef.current = null
     setDrag(null)
-    setGuidesVisible(false)
     clearHold()
+    // O Esc desliga o modo de edicao de datas.
+    disarm()
     if (state && state.mode === 'move') {
       // Desfaz o deslocamento: as datas voltam as do inicio do arraste.
       onMove(state.taskId, state.start, state.end)
     }
-  }, [clearHold, onMove])
+  }, [clearHold, disarm, onMove])
 
   // Soltar o ponteiro fora do grafico encerra o arraste; Esc e a
   // cancelacao do ponteiro devolvem a atividade a posicao original.
   useEffect(() => {
-    if (!drag) return
+    if (!drag && !armedId) return
     const stop = () => {
       dragRef.current = null
       setDrag(null)
-      setGuidesVisible(false)
       clearHold()
+      // Soltar fora do grafico encerra o arraste, mas o chip segue armado:
+      // o estado sobrevive ao mouse (as etiquetas continuam ao alcance).
     }
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
@@ -1016,7 +1134,7 @@ export function TimelineBoard(props: TimelineBoardProps) {
       window.removeEventListener('pointercancel', cancelDrag)
       window.removeEventListener('keydown', onKeyDown, true)
     }
-  }, [cancelDrag, clearHold, drag])
+  }, [armedId, cancelDrag, clearHold, drag])
 
   // Descarta os temporizadores ao sair da tela.
   useEffect(
@@ -1033,6 +1151,12 @@ export function TimelineBoard(props: TimelineBoardProps) {
     return xInCamera(scale, camera, today)
   }, [scale, camera])
 
+  /**
+   * O chip esta armado (o estado de edicao de datas sobreviveu ao
+   * mouse)? As etiquetas de data viram alcas de arraste nessa hora.
+   */
+  const armed = armedId !== null && guides?.taskId === armedId
+
   return (
     <div className="cg-board">
       <div className="cg-board-inner" ref={innerRef}>
@@ -1042,7 +1166,9 @@ export function TimelineBoard(props: TimelineBoardProps) {
             ref={sideRef}
             onClick={(event) => {
               // O espaço vazio da coluna de atividades também desmarca.
-              if (event.target === event.currentTarget) props.onClearSelection()
+              if (event.target === event.currentTarget && !isBlockedByArm()) {
+                props.onClearSelection()
+              }
             }}
           >
             <TooltipProvider delay={300}>
@@ -1051,7 +1177,9 @@ export function TimelineBoard(props: TimelineBoardProps) {
                 ref={sideScrollRef}
                 onClick={(event) => {
                   // O espaço vazio abaixo das linhas também desmarca.
-                  if (event.target === event.currentTarget) props.onClearSelection()
+                  if (event.target === event.currentTarget && !isBlockedByArm()) {
+                    props.onClearSelection()
+                  }
                 }}
               >
                 {/* O cabeçalho fica dentro da rolagem (preso no topo) para
@@ -1124,6 +1252,9 @@ export function TimelineBoard(props: TimelineBoardProps) {
                       }}
                       onDoubleClick={() => {
                         // Dois cliques abrem o modal da folha de caderno.
+                        // Com o quadro armado, o duplo clique e absorvido
+                        // pelo modo de edicao de datas.
+                        if (armedRef.current) return
                         onOpenDetails(row.id)
                       }}
                     >
@@ -1213,7 +1344,8 @@ export function TimelineBoard(props: TimelineBoardProps) {
             ref={timelineRef}
             onScroll={() => {
               // As linhas-guia precisam da rolagem para acompanhar o conteudo.
-              if (!guidesVisibleRef.current) return
+              // Só interessa quando ha algo armado ou em arraste.
+              if (!armedRef.current && !dragRef.current) return
               syncScroll()
             }}
           >
@@ -1296,6 +1428,9 @@ export function TimelineBoard(props: TimelineBoardProps) {
                 const target = event.target as Element | null
                 const onActivity = target?.closest?.('.cg-bar-group, .cg-link-group')
                 if (onActivity) return
+                // Com o quadro armado, o vazio nao desmarca: o modo de
+                // edicao de datas tem prioridade sobre a selecao.
+                if (isBlockedByArm()) return
                 props.onClearSelection()
               }}
               onPointerMove={(event) => {
@@ -1531,6 +1666,9 @@ export function TimelineBoard(props: TimelineBoardProps) {
                         height={barHeight}
                         className="cg-bar-hit"
                         onPointerDown={(event) => {
+                          // Com o quadro armado, os outros chips ficam de
+                          // fora: o overlay deixa passar so o chip armado.
+                          if (isBlockedByArm(row.id)) return
                           // O clique no chip alinha a coluna de atividades com o
                           // chip, para que o nome da atividade fique na mesma
                           // altura. O alinhamento acontece aqui (e não só no
@@ -1543,6 +1681,9 @@ export function TimelineBoard(props: TimelineBoardProps) {
                         }}
                         onDoubleClick={() => {
                           // Dois cliques seguidos abrem a folha de caderno.
+                          // Com o quadro armado, o duplo clique e absorvido
+                          // pelo modo de edicao de datas.
+                          if (armedRef.current) return
                           props.onOpenDetails(row.id)
                         }}
                       >
@@ -1597,6 +1738,10 @@ export function TimelineBoard(props: TimelineBoardProps) {
                                 height={barHeight}
                                 className="cg-bar-handle"
                                 onPointerDown={(event) => {
+                                  // Os punhos de redimensionamento ficam de
+                                  // fora enquanto o quadro esta armado: a
+                                  // ponta se ajusta pela etiqueta de data.
+                                  if (armedRef.current) return
                                   props.onSelect(row.id)
                                   beginDrag('resize-start', box, event)
                                 }}
@@ -1608,6 +1753,10 @@ export function TimelineBoard(props: TimelineBoardProps) {
                                 height={barHeight}
                                 className="cg-bar-handle"
                                 onPointerDown={(event) => {
+                                  // Os punhos de redimensionamento ficam de
+                                  // fora enquanto o quadro esta armado: a
+                                  // ponta se ajusta pela etiqueta de data.
+                                  if (armedRef.current) return
                                   props.onSelect(row.id)
                                   beginDrag('resize-end', box, event)
                                 }}
@@ -1645,36 +1794,61 @@ export function TimelineBoard(props: TimelineBoardProps) {
         <div
           className="cg-drag-guides"
           style={{ '--cg-guide-color': guides.tint } as React.CSSProperties}
-          aria-hidden="true"
         >
           <span
             className="cg-guide-line"
+            aria-hidden="true"
             style={{ left: guides.startX, top: GUIDE_LINE_TOP, height: Math.max(0, guides.barY - GUIDE_LINE_TOP) }}
           />
           <span
             className="cg-guide-line"
+            aria-hidden="true"
             style={{ left: guides.endX, top: GUIDE_LINE_TOP, height: Math.max(0, guides.barY - GUIDE_LINE_TOP) }}
           />
-          <span
-            className="cg-guide-label"
+          {/* As etiquetas de data sao as alcas do quadro armado: arrastar a
+              da esquerda mexe so no inicio, a da direita so no fim. */}
+          <button
+            type="button"
+            className={'cg-guide-label' + (armed ? ' cg-guide-label--handle' : '')}
+            disabled={!armed}
+            aria-label={'Ajustar a data de inicio (' + guides.startLabel + ')'}
             style={{
               left: guides.startLabelX - GUIDE_LABEL_WIDTH / 2,
               top: GUIDE_LABEL_TOP,
               background: guides.tint,
             }}
+            onPointerDown={(event) => {
+              if (!armed) return
+              beginEdgeDrag('start', event)
+            }}
+            onPointerMove={(event) => {
+              if (!armed) return
+              handlePointerMove(event.nativeEvent)
+            }}
           >
             {guides.startLabel}
-          </span>
-          <span
-            className="cg-guide-label"
+          </button>
+          <button
+            type="button"
+            className={'cg-guide-label' + (armed ? ' cg-guide-label--handle' : '')}
+            disabled={!armed}
+            aria-label={'Ajustar a data de fim (' + guides.endLabel + ')'}
             style={{
               left: guides.endLabelX - GUIDE_LABEL_WIDTH / 2,
               top: GUIDE_LABEL_TOP,
               background: guides.tint,
             }}
+            onPointerDown={(event) => {
+              if (!armed) return
+              beginEdgeDrag('end', event)
+            }}
+            onPointerMove={(event) => {
+              if (!armed) return
+              handlePointerMove(event.nativeEvent)
+            }}
           >
             {guides.endLabel}
-          </span>
+          </button>
         </div>
       ) : null}
     </div>
